@@ -902,11 +902,11 @@ static void zram_set_recomp_default(struct zram *zram)
 #endif
 }
 """, 1),
-    (ZR, "\tzram_comp_params_reset(zram);\n\tcomp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);\n",
-     "\tzram_comp_params_reset(zram);\n\tcomp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);\n"
+    (ZR, "\tatomic_set(&zram->pp_in_progress, 0);\n\tzram_comp_params_reset(zram);\n\tcomp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);\n",
+     "\tatomic_set(&zram->pp_in_progress, 0);\n\tzram_comp_params_reset(zram);\n\tcomp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);\n"
      "\tzram_set_recomp_default(zram);\t/* k618 port zram_tiered */\n", 1),
-    (ZR, "\treset_bdev(zram);\n\n\tcomp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);\n}\n",
-     "\treset_bdev(zram);\n\n\tcomp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);\n"
+    (ZR, "\t\tzram->comp_algs[prio] = NULL;\n\t}\n\n\tzram_comp_params_reset(zram);\n\tcomp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);\n}\n",
+     "\t\tzram->comp_algs[prio] = NULL;\n\t}\n\n\tzram_comp_params_reset(zram);\n\tcomp_algorithm_set(zram, ZRAM_PRIMARY_COMP, default_compressor);\n"
      "\tzram_set_recomp_default(zram);\t/* k618 port zram_tiered */\n}\n", 1),
     (ZR, "\tdisksize = memparse(buf, NULL);\n\tif (!disksize)\n\t\treturn -EINVAL;\n",
      "\tdisksize = memparse(buf, NULL);\n\tif (!disksize)\n\t\treturn -EINVAL;\n"
