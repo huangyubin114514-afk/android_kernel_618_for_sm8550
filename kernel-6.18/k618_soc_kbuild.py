@@ -219,6 +219,9 @@ def kbuild(argv):
         if mod == "mac80211" and os.path.isfile(f"{soc}/net/mac80211/nan.c"):
             if "net/mac80211/nan.c" not in srcs:
                 srcs.append("net/mac80211/nan.c")
+        # ACK 6.18.70 folded net/mac80211/michael.c into tkip.c; drop it if absent.
+        if mod == "mac80211" and not os.path.isfile(f"{soc}/net/mac80211/michael.c"):
+            srcs = [s for s in srcs if s != "net/mac80211/michael.c"]
         # a genrule's label among the sources (cfg80211's "net/wireless/shipped-certs"): its output,
         # which the copies step has made
         srcs += [s + ".c" for s in m["srcs"] if "." not in os.path.basename(s) and os.path.exists(f"{soc}/{s}.c")]
