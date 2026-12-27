@@ -5,7 +5,7 @@
       "name": "ACK",
       "path": "k618/ws/common",
       "url": "https://android.googlesource.com/kernel/common",
-      "revision": "ff4a6c3bb0f471a9dd186293a47b62c83829b97d"
+      "revision": "8591b9b10dc02509971fa67932853ada7342e29a"
     },
     {
       "name": "SoC",

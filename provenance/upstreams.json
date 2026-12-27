@@ -2,8 +2,8 @@
   {
     "component": "android-common",
     "url": "https://android.googlesource.com/kernel/common",
-    "revision": "ff4a6c3bb0f471a9dd186293a47b62c83829b97d",
-    "version": "6.18.32"
+    "revision": "8591b9b10dc02509971fa67932853ada7342e29a",
+    "version": "6.18.70"
   },
   {
     "component": "soc-foundation",

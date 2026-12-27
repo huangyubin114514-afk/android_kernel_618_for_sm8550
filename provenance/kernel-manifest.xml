@@ -9,7 +9,7 @@
     <linkfile src="kleaf/bazel.sh" dest="tools/bazel"/>
     <linkfile src="kleaf/bzlmod/bazel.MODULE.bazel" dest="MODULE.bazel"/>
   </project>
-  <project name="kernel/common" path="common" revision="ff4a6c3bb0f471a9dd186293a47b62c83829b97d" upstream="android17-6.18-2026-06" dest-branch="android17-6.18-2026-06"/>
+  <project name="kernel/common" path="common" revision="8591b9b10dc02509971fa67932853ada7342e29a" upstream="android17-6.18-lts" dest-branch="android17-6.18-lts"/>
   <project name="kernel/common-modules/trusty" path="common-modules/trusty" revision="753a37b7fde455153b4ea95b7e13da4fc7b5ea55" upstream="main-kernel-2026" dest-branch="main-kernel-2026"/>
   <project name="kernel/common-modules/virtual-device" path="common-modules/virtual-device" revision="63ad7b13b89b935fac402976151ffcd3e319ca4f" upstream="android17-6.18" dest-branch="android17-6.18"/>
   <project name="kernel/common-modules/wonder" path="common-modules/wonder" revision="a65d973890da3140cda12b1a3c7e64bebc702d1b" upstream="android17-6.18" dest-branch="android17-6.18"/>
