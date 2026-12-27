@@ -225,8 +225,9 @@ def verify():
     bison_data = ROOT/'k618/ws/prebuilts/build-tools/common/bison/m4sugar/m4sugar.m4'
     if not bison_data.is_file() or bison_data.stat().st_size == 0:
         raise RuntimeError('Missing shared Bison data; rerun bootstrap --only sources')
-    if sha(PROJECT/'assets/qemu-user-static.deb') != SPEC['qemu']['sha256']:
-        raise RuntimeError('QEMU package hash mismatch')
+    if os.environ.get('K618_SKIP_QEMU') != '1':
+        if sha(PROJECT/'assets/qemu-user-static.deb') != SPEC['qemu']['sha256']:
+            raise RuntimeError('QEMU package hash mismatch')
     report['status'] = 'passed'
     (ROOT/'input-validation.json').write_text(json.dumps(report, indent=2)+'\n')
     print(f'INPUT VALIDATION PASSED: {len(report["repositories"])} repositories, '
@@ -254,7 +255,10 @@ def main():
             print('[source] '+item['name'], flush=True)
             checkout(item)
         vendor_cache()
-        download(SPEC['qemu']['url'], PROJECT/'assets/qemu-user-static.deb', SPEC['qemu']['sha256'])
+        if os.environ.get('K618_SKIP_QEMU') != '1':
+            download(SPEC['qemu']['url'], PROJECT/'assets/qemu-user-static.deb', SPEC['qemu']['sha256'])
+        else:
+            print('[source] Skipping optional qemu-user-static.deb (K618_SKIP_QEMU=1)', flush=True)
     if args.only in ['firmware', 'all']:
         for command in ['fsck.erofs', 'lz4', 'cpio']:
             if not shutil.which(command):

@@ -36,6 +36,7 @@ jobs:
       BUILD_ROOT: /home/runner/xiaomi13-k618-build
       TAG: ${{ inputs.tag || 'fuxi-618' }}
       JOBS: ${{ inputs.jobs || '4' }}
+      K618_SKIP_QEMU: "1"
 
     steps:
       - name: Checkout repository
