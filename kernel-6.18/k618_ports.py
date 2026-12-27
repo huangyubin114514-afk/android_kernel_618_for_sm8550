@@ -1374,16 +1374,17 @@ static int __init look_around_init(void)
 late_initcall(look_around_init);
 """
 change("look_around", [
-    (RM, "\t\t} else if (pvmw.pte) {\n\t\t\tif (ptep_clear_flush_young_notify(vma, address,\n"
-     "\t\t\t\t\t\tpvmw.pte))\n\t\t\t\treferenced++;\n",
-     "\t\t} else if (pvmw.pte) {\n"
-     "\t\t\t/* k618 port look_around: the classic LRU's call of the hook (mm/vmscan.c) */\n"
-     "\t\t\ttrace_android_vh_look_around(&pvmw, folio, vma, &referenced);\n"
-     "\t\t\tif (ptep_clear_flush_young_notify(vma, address,\n"
-     "\t\t\t\t\t\tpvmw.pte))\n\t\t\t\treferenced++;\n", 1),
-    (VS, "#else\nstatic bool lru_gen_set_refs(struct folio *folio)\n{\n\treturn false;\n}\n"
+    (RM, "\t\t\tif (pte_present(pteval))\n\t\t\t\tyoung = ptshare_ptep_clear_flush_young_notify(vma, address,\n"
+     "\t\t\t\t\t\t\t\t\t      pvmw.pte);\n",
+     "\t\t\tif (pte_present(pteval)) {\n"
+     "\t\t\t\t/* k618 port look_around: the classic LRU's call of the hook (mm/vmscan.c) */\n"
+     "\t\t\t\ttrace_android_vh_look_around(&pvmw, folio, vma, &referenced);\n"
+     "\t\t\t\tyoung = ptshare_ptep_clear_flush_young_notify(vma, address,\n"
+     "\t\t\t\t\t\t\t\t\t      pvmw.pte);\n"
+     "\t\t\t}\n", 1),
+    (VS, "#else\nstatic bool lru_gen_set_refs(struct folio *folio, const vm_flags_t vm_flags)\n{\n\treturn false;\n}\n"
      "#endif /* CONFIG_LRU_GEN */\n",
-     "#else\nstatic bool lru_gen_set_refs(struct folio *folio)\n{\n\treturn false;\n}\n"
+     "#else\nstatic bool lru_gen_set_refs(struct folio *folio, const vm_flags_t vm_flags)\n{\n\treturn false;\n}\n"
      "#endif /* CONFIG_LRU_GEN */\n\n" + LA_VS, 1),
 ])
 
