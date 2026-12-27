@@ -212,6 +212,15 @@ grep -q '^CONFIG_KSU=y' $O/.config || echo "k618_gki: CONFIG_KSU did not take"
 for c in $SUSFS_CFG; do grep -q "^CONFIG_$c=y" $O/.config || echo "k618_gki: CONFIG_$c did not take"; done
 grep -E '^CONFIG_DRM_DISPLAY_(HELPER|DP_HELPER)=' $O/.config | tr '\n' ' '; echo
 $M rustavailable > $O/../gki-rust.log 2>&1 || { echo "rust not available:"; tail -5 $O/../gki-rust.log; }
+if [ -n "$R" ] && [ -x "$R/bin/rustc" ]; then
+	_zhelp="$("$R/bin/rustc" -Z help 2>/dev/null || true)"
+	for _zopt in omit-crate-disambiguators omit-impl-disambiguators; do
+		if grep -q -- "-Z${_zopt}=y" "$W/common/Makefile" && ! printf '%s\n' "$_zhelp" | grep -q "$_zopt"; then
+			sed -i "/-Z${_zopt}=y/d" "$W/common/Makefile"
+			echo "k618_gki: dropped unsupported rustc flag -Z${_zopt}=y from common/Makefile"
+		fi
+	done
+fi
 grep -E '^CONFIG_(RUST|GENDWARFKSYMS|MODVERSIONS|LTO_NONE|LTO_CLANG_THIN)=' $O/.config | tr '\n' ' '; echo
 $M -j$J Image modules > $O/../gki-build.log 2>&1 || { echo "=== gki-build.log errors ==="; grep -niE 'error:|fatal error:|No such file|not found|Segmentation fault|cannot find' $O/../gki-build.log | head -60 || true; echo "=== gki-build.log tail ==="; tail -40 $O/../gki-build.log; echo "BUILD FAILED after $(( $(date +%s) - start )) s"; exit 1; }
 echo "built in $(( $(date +%s) - start )) s"
