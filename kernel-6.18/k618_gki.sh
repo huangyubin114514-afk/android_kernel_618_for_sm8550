@@ -8,6 +8,16 @@ set -e
 J=${1:-8}
 [ -n "$CLANG" ] || { echo "no clang in $W/prebuilts: run k618_setup.sh first"; exit 1; }
 export PATH=$CLANG:${R:+$R/bin:}$W/prebuilts/clang-tools/linux-x86/bin:$TOOLS:$W/prebuilts/build-tools/linux-x86/bin:/usr/bin:/bin
+# Ensure bindgen loads the prebuilt Clang's libclang.so instead of an older host libclang (e.g., llvm-18 on Ubuntu 24.04).
+if [ -z "${LIBCLANG_PATH:-}" ]; then
+	for _lcdir in "$(dirname "$CLANG")/lib" "$(dirname "$CLANG")/lib64" "$W/prebuilts/clang-tools/linux-x86/lib64"; do
+		if compgen -G "$_lcdir/libclang.so*" > /dev/null 2>&1; then
+			export LIBCLANG_PATH="$_lcdir"
+			echo "k618_gki: LIBCLANG_PATH=$LIBCLANG_PATH"
+			break
+		fi
+	done
+fi
 # what Google's build environment sets (build/kernel/_setup_env.sh): CRCs in gendwarfksyms' stable
 # mode -- so this kernel's KMI is the 18 Pro Max's and its prebuilt android17 vendor modules can be
 # loaded here (k618_kmi_check.py checks it) -- and a fixed build user and host.
@@ -201,7 +211,7 @@ for c in $SUSFS_CFG; do grep -q "^CONFIG_$c=y" $O/.config || echo "k618_gki: CON
 grep -E '^CONFIG_DRM_DISPLAY_(HELPER|DP_HELPER)=' $O/.config | tr '\n' ' '; echo
 $M rustavailable > $O/../gki-rust.log 2>&1 || { echo "rust not available:"; tail -5 $O/../gki-rust.log; }
 grep -E '^CONFIG_(RUST|GENDWARFKSYMS|MODVERSIONS|LTO_NONE|LTO_CLANG_THIN)=' $O/.config | tr '\n' ' '; echo
-$M -j$J Image modules > $O/../gki-build.log 2>&1 || { tail -30 $O/../gki-build.log; echo "BUILD FAILED after $(( $(date +%s) - start )) s"; exit 1; }
+$M -j$J Image modules > $O/../gki-build.log 2>&1 || { echo "=== gki-build.log errors ==="; grep -niE 'error:|fatal error:|No such file|not found|Segmentation fault|cannot find' $O/../gki-build.log | head -60 || true; echo "=== gki-build.log tail ==="; tail -40 $O/../gki-build.log; echo "BUILD FAILED after $(( $(date +%s) - start )) s"; exit 1; }
 echo "built in $(( $(date +%s) - start )) s"
 ls -la $O/arch/arm64/boot/Image | awk '{print $5, $9}'
 cat $O/include/config/kernel.release
