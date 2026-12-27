@@ -129,6 +129,26 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Dump kernel sub-logs on failure
+        if: failure()
+        run: |
+          echo "=== Disk usage on failure ==="
+          df -h
+          echo "=== k618 logs ==="
+          ls -lh "${BUILD_ROOT}/k618/"*.log 2>/dev/null || true
+          for f in "${BUILD_ROOT}/k618/gki-rust.log" "${BUILD_ROOT}/k618/gki-config.log"; do
+            if [ -f "$f" ]; then
+              echo "--- $f (tail 40) ---"
+              tail -40 "$f"
+            fi
+          done
+          if [ -f "${BUILD_ROOT}/k618/gki-build.log" ]; then
+            echo "--- gki-build.log errors ---"
+            grep -niE 'error:|fatal|No such file|not found|cannot find|Killed' "${BUILD_ROOT}/k618/gki-build.log" | head -80 || true
+            echo "--- gki-build.log tail 60 ---"
+            tail -60 "${BUILD_ROOT}/k618/gki-build.log"
+          fi
+
       - name: Upload build logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -136,5 +156,6 @@ jobs:
           name: sm8550-fuxi-${{ env.TAG }}-logs
           path: |
             logs/${{ env.TAG }}/
+            /home/runner/xiaomi13-k618-build/k618/*.log
           retention-days: 7
           if-no-files-found: warn
