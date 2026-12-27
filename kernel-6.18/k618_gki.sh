@@ -72,7 +72,9 @@ python3 -I $K618_DIR/k618_sched.py $W/common || exit 1
 
 
 IO=$W/common/drivers/iommu/iommu.c
-if ! grep -q 'k618: the handler of a domain' $IO; then
+if ! grep -q 'IOMMU_COOKIE_FAULT_HANDLER' $IO; then
+	echo "k618_gki: iommu_domain fault handler already separate from cookie_type (upstream fixed)"
+elif ! grep -q 'k618: the handler of a domain' $IO; then
 	perl -0pi -e 's#\tif \(WARN_ON\(!domain \|\| domain->cookie_type != IOMMU_COOKIE_NONE\)\)\n\t\treturn;\n\n\tdomain->cookie_type = IOMMU_COOKIE_FAULT_HANDLER;#\tif (WARN_ON(!domain))\n\t\treturn;\n\n\t/*\n\t * k618: the handler of a domain that already carries a cookie (the DMA API\x27s, for every\n\t * vendor driver that asks for its device\x27s domain) goes into the Android vendor data;\n\t * report_iommu_fault() looks there too (kernel-6.18/k618_gki.sh)\n\t */\n\tif (domain->cookie_type != IOMMU_COOKIE_NONE) {\n\t\tdomain->android_vendor_data1[0] = (u64)(uintptr_t)handler;\n\t\tdomain->android_vendor_data1[1] = (u64)(uintptr_t)token;\n\t\treturn;\n\t}\n\n\tdomain->cookie_type = IOMMU_COOKIE_FAULT_HANDLER;#' $IO
 	perl -0pi -e 's#(static void iommu_domain_init\(struct iommu_domain \*domain, unsigned int type,\n\t\t\t      const struct iommu_ops \*ops\)\n\{\n)#$1\tandroid_init_vendor_data(domain, 1);\t/* k618: no stale fault handler in a new domain */\n#' $IO
 	perl -0pi -e 's#\tif \(domain->cookie_type == IOMMU_COOKIE_FAULT_HANDLER &&\n\t    domain->handler\)\n\t\tret = domain->handler\(domain, dev, iova, flags,\n\t\t\t\t\t\tdomain->handler_token\);\n#\tif (domain->cookie_type == IOMMU_COOKIE_FAULT_HANDLER &&\n\t    domain->handler)\n\t\tret = domain->handler(domain, dev, iova, flags,\n\t\t\t\t\t\tdomain->handler_token);\n\telse if (domain->android_vendor_data1[0])\t/* k618, see iommu_set_fault_handler() */\n\t\tret = ((iommu_fault_handler_t)(uintptr_t)domain->android_vendor_data1[0])(\n\t\t\tdomain, dev, iova, flags,\n\t\t\t(void *)(uintptr_t)domain->android_vendor_data1[1]);\n#' $IO
@@ -155,7 +157,7 @@ if [ "$(cat $SP_STAMP 2>/dev/null)" != "$SP_SUM" ]; then
 	git -C $SUSFS_GIT show $SUSFS_REF:kernel_patches/include/linux/susfs.h > $W/common/include/linux/susfs.h
 	git -C $SUSFS_GIT show $SUSFS_REF:kernel_patches/include/linux/susfs_def.h > $W/common/include/linux/susfs_def.h
 	(cd $W/common && patch -p1 --forward --no-backup-if-mismatch -F0 -s --dry-run < $SP) \
-		|| { echo "k618_gki: $SP does not apply to $W/common"; exit 1; }
+		|| { echo "k618_gki: $SP does not apply to $W/common"; (cd $W/common && patch -p1 --forward --no-backup-if-mismatch -F0 --dry-run < $SP) || true; exit 1; }
 	(cd $W/common && patch -p1 --forward --no-backup-if-mismatch -F0 -s < $SP)
 	echo "$SP_SUM" > $SP_STAMP
 	echo "k618_gki: SUSFS $(sed -n 's/^#define SUSFS_VERSION "\(.*\)"/\1/p' $W/common/include/linux/susfs.h) added ($(grep -c '^@@' $SP) hunks, $SP_SUM)"
