@@ -73,8 +73,6 @@ def main(argv):
         for m in kept:
             reasons = []
             for s, c in sorted(imp[m].items()):
-                if s == "module_layout":
-                    continue
                 if s in vmlinux:
                     if vmlinux[s] != c:
                         reasons.append(f"{s}(vmlinux)")
