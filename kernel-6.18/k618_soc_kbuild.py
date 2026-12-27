@@ -219,9 +219,12 @@ def kbuild(argv):
         if mod == "mac80211" and os.path.isfile(f"{soc}/net/mac80211/nan.c"):
             if "net/mac80211/nan.c" not in srcs:
                 srcs.append("net/mac80211/nan.c")
-        # ACK 6.18.70 folded net/mac80211/michael.c into tkip.c; drop it if absent.
+        # ACK 6.18.70 moved michael_mic from net/mac80211/michael.c to net/wireless/michael-mic.c (cfg80211).
         if mod == "mac80211" and not os.path.isfile(f"{soc}/net/mac80211/michael.c"):
             srcs = [s for s in srcs if s != "net/mac80211/michael.c"]
+        if mod == "cfg80211" and os.path.isfile(f"{soc}/net/wireless/michael-mic.c"):
+            if "net/wireless/michael-mic.c" not in srcs:
+                srcs.append("net/wireless/michael-mic.c")
         # a genrule's label among the sources (cfg80211's "net/wireless/shipped-certs"): its output,
         # which the copies step has made
         srcs += [s + ".c" for s in m["srcs"] if "." not in os.path.basename(s) and os.path.exists(f"{soc}/{s}.c")]
@@ -277,6 +280,8 @@ def copies(argv):
     copy_files = list(env.get("COPY_FILES", []))
     if os.path.isfile(f"{ksrc}/net/mac80211/nan.c") and "net/mac80211/nan.c" not in copy_files:
         copy_files.append("net/mac80211/nan.c")
+    if os.path.isfile(f"{ksrc}/net/wireless/michael-mic.c") and "net/wireless/michael-mic.c" not in copy_files:
+        copy_files.append("net/wireless/michael-mic.c")
     for f in copy_files:
         src, dst = f"{ksrc}/{f}", f"{soc}/{f}"
         if not os.path.exists(src):

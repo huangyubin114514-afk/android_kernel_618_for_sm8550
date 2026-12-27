@@ -84,6 +84,14 @@ elif ! grep -q 'k618: the handler of a domain' $IO; then
 		|| { echo "k618_gki: could not edit $IO"; exit 1; }
 fi
 
+SHMEM=$W/common/mm/shmem.c
+if grep -q '^bool shmem_file(struct file \*file)' $SHMEM && ! grep -q 'EXPORT_SYMBOL_GPL(shmem_file)' $SHMEM; then
+	perl -0pi -e 's#(bool shmem_file\(struct file \*file\)\n\{\n\treturn file && file_inode\(file\)->i_fop == &shmem_file_operations;\n\}\n)#$1EXPORT_SYMBOL_GPL(shmem_file);\n#' $SHMEM
+	grep -q 'EXPORT_SYMBOL_GPL(shmem_file)' $SHMEM \
+		&& echo "k618_gki: exported shmem_file in mm/shmem.c for vendor modules" \
+		|| { echo "k618_gki: could not export shmem_file in $SHMEM"; exit 1; }
+fi
+
 
 KSU_REF=${KSU_REF:-0c0fdb960178fa12d80d6cbcfdcb6ad8be6a865d}
 # SUSFS v2.3.0 input from gki-android16-6.12. Its KernelSU patch and three kernel files
