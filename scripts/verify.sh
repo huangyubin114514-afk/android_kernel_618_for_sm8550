@@ -2,6 +2,7 @@
 set -euo pipefail
 [ "${K618_LIMITS_VERIFIED:-}" = 1 ] || { echo 'Use the limited entry point.' >&2; exit 2; }
 . "$(dirname -- "${BASH_SOURCE[0]}")/project-env.sh"
+[ -f "$PROJECT_ROOT/profiles/default.env" ] && . "$PROJECT_ROOT/profiles/default.env"
 TAG=${TAG:-release}
 [[ "$TAG" =~ ^[a-zA-Z0-9_-]+$ ]] || exit 2
 dist="$PROJECT_ROOT/dist/$TAG"

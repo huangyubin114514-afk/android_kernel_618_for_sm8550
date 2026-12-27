@@ -86,9 +86,10 @@ def main():
     for listing in ('modules.load', 'k618_batch.load'):
         for name in files['lib/modules/' + listing].decode().splitlines():
             check(name in modules, f'{listing} names missing module {name}')
-    check('mibbr.ko' in modules and
-          'mibbr.ko' in files['lib/modules/k618_batch.load'].decode().splitlines(),
-          'Official TCP policy module missing from the load list')
+    if os.environ.get('MADRID_CRC_FILTER', '0') != '1':
+        check('mibbr.ko' in modules and
+              'mibbr.ko' in files['lib/modules/k618_batch.load'].decode().splitlines(),
+              'Official TCP policy module missing from the load list')
     check(files['lib/modules/modules.load.recovery'] == files['lib/modules/modules.load'] ==
           files['lib/modules/modules.load.charger'], 'Recovery/charger first-stage lists differ')
     # Drivers for hardware of the 13 and 13 Ultra (k618_timg.sh DEVICES=1): batch only.

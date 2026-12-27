@@ -157,6 +157,9 @@ XM=; BO=
 if [ -n "${MADRID:-}" ]; then
 	[ -n "$BA" ] || { echo "MADRID needs the batch (STAGE2=1, BATCH=1)"; exit 1; }
 	MR=${MADRID_ROOT:-$NB/madrid-OS4.0.24.0.XEOCNXM}
+	if [ "${MADRID_CRC_FILTER:-0}" = 1 ]; then
+		MADRID=$(python3 -I "$D/k618_madrid_filter.py" "$O/Module.symvers" "$S/Module.symvers" "$MR" $MADRID)
+	fi
 	for m in $MADRID; do
 		f=$(find $MR/vendor_boot/ramdisk0/lib/modules $MR/vendor_dlkm/lib/modules \
 			$MR/system_dlkm/lib/modules -name "$m.ko" 2>/dev/null | head -1)
