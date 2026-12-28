@@ -6,7 +6,7 @@ on:
       tag:
         description: "Build output tag (alphanumeric, _, -)"
         required: false
-        default: "fuxi-618-70-lts"
+        default: "fuxi-618-70-bakasu"
         type: string
       jobs:
         description: "Parallel compile jobs"
@@ -34,7 +34,7 @@ jobs:
 
     env:
       BUILD_ROOT: /home/runner/xiaomi13-k618-build
-      TAG: ${{ inputs.tag || 'fuxi-618-70-lts' }}
+      TAG: ${{ inputs.tag || 'fuxi-618-70-bakasu' }}
       JOBS: ${{ inputs.jobs || '4' }}
       K618_SKIP_QEMU: "1"
 

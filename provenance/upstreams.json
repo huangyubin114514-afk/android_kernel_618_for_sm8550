@@ -46,8 +46,9 @@
   },
   {
     "component": "kernelsu",
-    "url": "https://github.com/tiann/KernelSU",
-    "revision": "0c0fdb960178fa12d80d6cbcfdcb6ad8be6a865d"
+    "url": "https://github.com/Baka-SU/BakaSU",
+    "revision": "5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac",
+    "version": "v1.0.0"
   },
   {
     "component": "susfs-input",

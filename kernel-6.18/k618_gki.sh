@@ -93,15 +93,16 @@ if grep -q '^bool shmem_file(struct file \*file)' $SHMEM && ! grep -q 'EXPORT_SY
 fi
 
 
-KSU_REF=${KSU_REF:-0c0fdb960178fa12d80d6cbcfdcb6ad8be6a865d}
-# SUSFS v2.3.0 input from gki-android16-6.12. Its KernelSU patch and three kernel files
-# match public gki-android13-5.15 revision bd27d72 byte for byte.
+KSU_REPO=${KSU_REPO:-https://github.com/Baka-SU/BakaSU.git}
+KSU_REF=${KSU_REF:-5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac}
+# SUSFS v2.3.0 input from gki-android16-6.12. BakaSU v1.0.0 already includes
+# SUSFS kernel-side integration, so 10_enable_susfs_for_ksu.patch is skipped when built in.
 SUSFS_REF=${SUSFS_REF:-5e0b2b925865000ca7dce993ecf1d281ee312887}
 SUSFS_GIT=$K618/susfs4ksu
 KSU=$K618/KernelSU
 if [ ! -d $KSU/.git ]; then
 	src=$NB/ksu-look/KernelSU
-	[ -d $src/.git ] || src=https://github.com/tiann/KernelSU
+	[ -d $src/.git ] || src=$KSU_REPO
 	git clone -q --no-checkout $src $KSU
 fi
 if [ ! -d $SUSFS_GIT/.git ]; then
@@ -110,29 +111,36 @@ fi
 git -C $SUSFS_GIT cat-file -e "$SUSFS_REF^{commit}" 2>/dev/null \
 	|| git -C $SUSFS_GIT fetch -q https://gitlab.com/simonpunk/susfs4ksu.git gki-android16-6.12
 git -C $SUSFS_GIT cat-file -e "$SUSFS_REF^{commit}" || { echo "k618_gki: no susfs4ksu $SUSFS_REF"; exit 1; }
-# KernelSU: its commit, then SUSFS's patch, then the noksud switch -- from a clean checkout each time
-# the SUSFS patch is not there yet (it rewrites the file the switch goes into)
+# BakaSU/KernelSU: checkout pinned commit, and apply SUSFS's KernelSU patch only if not built in
 if [ "$(git -C $KSU rev-parse HEAD 2>/dev/null)" != "$KSU_REF" ] || [ ! -f $KSU/kernel/Kbuild ] \
 	|| ! grep -q 'config KSU_SUSFS$' $KSU/kernel/Kconfig; then
 	git -C $KSU cat-file -e "$KSU_REF^{commit}" 2>/dev/null \
-		|| git -C $KSU fetch -q https://github.com/tiann/KernelSU $KSU_REF
+		|| git -C $KSU fetch -q "$KSU_REPO" "$KSU_REF"
 	git -C $KSU checkout -q -f $KSU_REF
-	git -C $SUSFS_GIT show $SUSFS_REF:kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch \
-		| (cd $KSU && patch -p1 --forward --no-backup-if-mismatch -s) \
-		|| { echo "k618_gki: SUSFS's KernelSU patch does not apply"; exit 1; }
-	echo "k618_gki: KernelSU $(git -C $KSU rev-parse --short HEAD) with SUSFS's KernelSU patch ($(git -C $SUSFS_GIT rev-parse --short $SUSFS_REF))"
+	if grep -q 'config KSU_SUSFS$' $KSU/kernel/Kconfig; then
+		echo "k618_gki: BakaSU $(git -C $KSU rev-parse --short HEAD) with built-in SUSFS support"
+	else
+		git -C $SUSFS_GIT show $SUSFS_REF:kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch \
+			| (cd $KSU && patch -p1 --forward --no-backup-if-mismatch -s) \
+			|| { echo "k618_gki: SUSFS's KernelSU patch does not apply"; exit 1; }
+		echo "k618_gki: KernelSU $(git -C $KSU rev-parse --short HEAD) with SUSFS's KernelSU patch ($(git -C $SUSFS_GIT rev-parse --short $SUSFS_REF))"
+	fi
 fi
 # SUSFS's selinux_hide.c tests two functions' addresses (`if (security_dump_masked_av_fn)`), declared
 # plain extern -- the kernel side always defines both, so the test is always true, and 6.18's GKI is
 # built with CONFIG_WERROR, where clang's -Wpointer-bool-conversion stops the build (5.15's is not).
 # Disable this warning only for that file; preserve the pinned upstream source.
 grep -q 'k618: SUSFS selinux_hide' $KSU/kernel/Kbuild \
-	|| printf '\n# k618: SUSFS selinux_hide tests addresses of functions the kernel always has (kernel-6.18/k618_gki.sh)\nCFLAGS_feature/selinux_hide.o += -Wno-pointer-bool-conversion\n' >> $KSU/kernel/Kbuild
+	|| printf '\n# k618: SUSFS selinux_hide tests addresses of functions the kernel always has (kernel-6.18/k618_gki.sh)\nCFLAGS_feature/selinux_hide.o += -Wno-pointer-bool-conversion\nCFLAGS_feature/selinux_hide/selinux_hide.o += -Wno-pointer-bool-conversion\n' >> $KSU/kernel/Kbuild
 KI=$KSU/kernel/runtime/ksud_integration.c
 if ! grep -q 'k618: ksud not started' $KI; then
 	perl -0pi -e 's|#include <linux/stat.h>\n|#include <linux/stat.h>\n#include <linux/moduleparam.h>\n|' $KI
 	perl -0pi -e 's|(\nstatic bool is_init_rc\(struct file \*fp\)\n)|\n/* k618: kernelsu.noksud=1 -- init.rc gets no ksud lines, so ksud never starts (kernel-6.18/k618_gki.sh) */\nstatic bool ksu_k618_noksud;\nmodule_param_named(noksud, ksu_k618_noksud, bool, 0);\n$1|' $KI
-	perl -0pi -e 's|(        pr_info\("ksu_init_rc_hook is disabled\\n"\);\n    }\n)|$1    if (ksu_k618_noksud) {\n        pr_info("k618: ksud not started (noksud)\\n");\n        return;\n    }\n|' $KI
+	if grep -q 'ksu_init_rc_hook is disabled' $KI; then
+		perl -0pi -e 's|(        pr_info\("ksu_init_rc_hook is disabled\\n"\);\n    }\n)|$1    if (ksu_k618_noksud) {\n        pr_info("k618: ksud not started (noksud)\\n");\n        return;\n    }\n|' $KI
+	else
+		perl -0pi -e 's|(    if \(ksu_init_rc_hook_inactive\(\)\)\n        return;\n\n    if \(!is_init\(current_cred\(\)\)\)\n        return;\n\n    if \(!is_init_rc\(file\)\))|    if (ksu_k618_noksud) {\n        pr_info("k618: ksud not started (noksud)\\n");\n        return;\n    }\n$1|' $KI
+	fi
 	grep -q 'k618: ksud not started' $KI && grep -q 'module_param_named(noksud' $KI \
 		&& echo "k618_gki: KernelSU's noksud switch added" \
 		|| { echo "k618_gki: could not edit $KI"; exit 1; }
@@ -145,7 +153,7 @@ fi
 # mode only, as two lines of KernelSU's init.rc text ahead of ksud: init runs them at post-fs-data,
 # before iorapd (class main) first starts. kernelsu.noksud=1 keeps the whole text out, these too.
 if ! grep -q 'k618: iorap_dev' $KI; then
-	perl -0pi -e 's#(    "on post-fs-data\\n"\n    "    start logd\\n"\n)#$1    // k618: iorap_dev as the 18 Pro Max odm ueventd.rc has it (kernel-6.18/k618_gki.sh)\n    "    chown system system /dev/iorap_dev\\n"\n    "    chmod 0666 /dev/iorap_dev\\n"\n#' $KI
+	perl -0pi -e 's#(    "on post-fs-data\\n"\n    "(?:    |\t)start logd\\n"\n)#$1    // k618: iorap_dev as the 18 Pro Max odm ueventd.rc has it (kernel-6.18/k618_gki.sh)\n    "    chown system system /dev/iorap_dev\\n"\n    "    chmod 0666 /dev/iorap_dev\\n"\n#' $KI
 	grep -q 'k618: iorap_dev' $KI && grep -q '"    chmod 0666 /dev/iorap_dev\\n"' $KI \
 		&& echo "k618_gki: /dev/iorap_dev's owner and mode in KernelSU's init.rc lines" \
 		|| { echo "k618_gki: could not edit $KI (iorap_dev)"; exit 1; }

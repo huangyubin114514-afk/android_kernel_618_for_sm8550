@@ -39,7 +39,7 @@ want=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["target_
   exit 2
 }
 git -C "$K618/soc" config core.excludesFile "$PROJECT_ROOT/kernel-6.18/k618_soc_gitignore.txt"
-git -C "$K618/KernelSU" remote set-url origin https://github.com/tiann/KernelSU.git
+git -C "$K618/KernelSU" remote set-url origin https://github.com/Baka-SU/BakaSU.git
 python3 - "$BUILD_ROOT" <<'PY'
 from pathlib import Path
 import shutil, sys
