@@ -7052,6 +7052,111 @@ SWEEPS = [
 ]
 
 
+# Xiaomi fuxi (SM8550) stock 5.15.78 camera.ko msm_camera_fill_vreg_params jump table:
+#   seq_type 13 -> "cam_bob"  (OnePlus 6.12 has SENSOR_CUSTOM_REG3 -> "cam_v_custom3")
+#   seq_type 14 -> "cam_bob2" (missing in OnePlus 6.12, where SENSOR_SEQ_TYPE_MAX = 14)
+#   SENSOR_SEQ_TYPE_MAX = 15
+# Keep "cam_v_custom3" on seq_type 13 alongside "cam_bob" for compatibility.
+EDITS += [
+    ("camera-kernel/drivers/cam_sensor_module/cam_sensor_utils/cam_sensor_cmn_header.h",
+     "\tSENSOR_VANA1,\n"
+     "\tSENSOR_CUSTOM_REG3,\n"
+     "\tSENSOR_SEQ_TYPE_MAX,\n",
+     "\tSENSOR_VANA1,\n"
+     "\tSENSOR_CUSTOM_REG3,\n"
+     "\tSENSOR_BOB2,\n"
+     "\tSENSOR_SEQ_TYPE_MAX,\n"),
+    ("camera-kernel/drivers/cam_sensor_module/cam_sensor_utils/cam_sensor_util.c",
+     "\t\tcase SENSOR_CUSTOM_REG3:\n"
+     "\t\t\tfor (j = 0; j < num_vreg; j++) {\n\n"
+     "\t\t\t\tif (!strcmp(soc_info->rgltr_name[j],\n"
+     "\t\t\t\t\t\"cam_v_custom3\")) {\n"
+     "\t\t\t\t\tCAM_DBG(CAM_SENSOR_UTIL,\n"
+     "\t\t\t\t\t\t\"i:%d j:%d cam_vcustom3\", i, j);\n"
+     "\t\t\t\t\tpower_setting[i].seq_val = j;\n\n"
+     "\t\t\t\t\tif (VALIDATE_VOLTAGE(\n"
+     "\t\t\t\t\t\tsoc_info->rgltr_min_volt[j],\n"
+     "\t\t\t\t\t\tsoc_info->rgltr_max_volt[j],\n"
+     "\t\t\t\t\t\tpower_setting[i].config_val))\n"
+     "\t\t\t\t\t\tpower_setting[i].valid_config = true;\n\n"
+     "\t\t\t\t\tbreak;\n"
+     "\t\t\t\t}\n"
+     "\t\t\t}\n"
+     "\t\t\tif (j == num_vreg)\n"
+     "\t\t\t\tpower_setting[i].seq_val = INVALID_VREG;\n"
+     "\t\t\tbreak;\n",
+     "\t\tcase SENSOR_CUSTOM_REG3:\n"
+     "\t\t\tfor (j = 0; j < num_vreg; j++) {\n\n"
+     "\t\t\t\tif (!strcmp(soc_info->rgltr_name[j],\n"
+     "\t\t\t\t\t\"cam_v_custom3\") ||\n"
+     "\t\t\t\t\t!strcmp(soc_info->rgltr_name[j],\n"
+     "\t\t\t\t\t\"cam_bob\")) {\n"
+     "\t\t\t\t\tCAM_DBG(CAM_SENSOR_UTIL,\n"
+     "\t\t\t\t\t\t\"i:%d j:%d %s\", i, j,\n"
+     "\t\t\t\t\t\tsoc_info->rgltr_name[j]);\n"
+     "\t\t\t\t\tpower_setting[i].seq_val = j;\n\n"
+     "\t\t\t\t\tif (VALIDATE_VOLTAGE(\n"
+     "\t\t\t\t\t\tsoc_info->rgltr_min_volt[j],\n"
+     "\t\t\t\t\t\tsoc_info->rgltr_max_volt[j],\n"
+     "\t\t\t\t\t\tpower_setting[i].config_val))\n"
+     "\t\t\t\t\t\tpower_setting[i].valid_config = true;\n\n"
+     "\t\t\t\t\tbreak;\n"
+     "\t\t\t\t}\n"
+     "\t\t\t}\n"
+     "\t\t\tif (j == num_vreg)\n"
+     "\t\t\t\tpower_setting[i].seq_val = INVALID_VREG;\n"
+     "\t\t\tbreak;\n"
+     "\t\tcase SENSOR_BOB2:\n"
+     "\t\t\tfor (j = 0; j < num_vreg; j++) {\n\n"
+     "\t\t\t\tif (!strcmp(soc_info->rgltr_name[j],\n"
+     "\t\t\t\t\t\"cam_bob2\")) {\n"
+     "\t\t\t\t\tCAM_DBG(CAM_SENSOR_UTIL,\n"
+     "\t\t\t\t\t\t\"i:%d j:%d cam_bob2\", i, j);\n"
+     "\t\t\t\t\tpower_setting[i].seq_val = j;\n\n"
+     "\t\t\t\t\tif (VALIDATE_VOLTAGE(\n"
+     "\t\t\t\t\t\tsoc_info->rgltr_min_volt[j],\n"
+     "\t\t\t\t\t\tsoc_info->rgltr_max_volt[j],\n"
+     "\t\t\t\t\t\tpower_setting[i].config_val))\n"
+     "\t\t\t\t\t\tpower_setting[i].valid_config = true;\n\n"
+     "\t\t\t\t\tbreak;\n"
+     "\t\t\t\t}\n"
+     "\t\t\t}\n"
+     "\t\t\tif (j == num_vreg)\n"
+     "\t\t\t\tpower_setting[i].seq_val = INVALID_VREG;\n"
+     "\t\t\tbreak;\n"),
+    ("camera-kernel/drivers/cam_sensor_module/cam_sensor_utils/cam_sensor_util.c",
+     "\t\tcase SENSOR_CUSTOM_REG3:\n"
+     "\t\t\tif (debug_bypass_drivers & CAM_BYPASS_RGLTR) {\n"
+     "\t\t\t\tCAM_DBG(CAM_SENSOR_UTIL, \"Bypass regulator enable seq_type %d\",\n"
+     "\t\t\t\t\tpower_setting->seq_type);\n",
+     "\t\tcase SENSOR_CUSTOM_REG3:\n"
+     "\t\tcase SENSOR_BOB2:\n"
+     "\t\t\tif (debug_bypass_drivers & CAM_BYPASS_RGLTR) {\n"
+     "\t\t\t\tCAM_DBG(CAM_SENSOR_UTIL, \"Bypass regulator enable seq_type %d\",\n"
+     "\t\t\t\t\tpower_setting->seq_type);\n"),
+    ("camera-kernel/drivers/cam_sensor_module/cam_sensor_utils/cam_sensor_util.c",
+     "\t\tcase SENSOR_CUSTOM_REG3:\n"
+     "\t\t\tif (debug_bypass_drivers & CAM_BYPASS_RGLTR) {\n"
+     "\t\t\t\tCAM_DBG(CAM_SENSOR_UTIL, \"Bypass regulator disable seq_type %d\",\n"
+     "\t\t\t\t\tpower_setting->seq_type);\n",
+     "\t\tcase SENSOR_CUSTOM_REG3:\n"
+     "\t\tcase SENSOR_BOB2:\n"
+     "\t\t\tif (debug_bypass_drivers & CAM_BYPASS_RGLTR) {\n"
+     "\t\t\t\tCAM_DBG(CAM_SENSOR_UTIL, \"Bypass regulator disable seq_type %d\",\n"
+     "\t\t\t\t\tpower_setting->seq_type);\n"),
+    ("camera-kernel/drivers/cam_sensor_module/cam_sensor_utils/cam_sensor_util.c",
+     "\t\tcase SENSOR_CUSTOM_REG3:\n"
+     "\t\t\tif (debug_bypass_drivers & CAM_BYPASS_RGLTR) {\n"
+     "\t\t\t\tCAM_DBG(CAM_SENSOR_UTIL, \"Bypass regulator disable seq_type %d\",\n"
+     "\t\t\t\t\tpd->seq_type);\n",
+     "\t\tcase SENSOR_CUSTOM_REG3:\n"
+     "\t\tcase SENSOR_BOB2:\n"
+     "\t\t\tif (debug_bypass_drivers & CAM_BYPASS_RGLTR) {\n"
+     "\t\t\t\tCAM_DBG(CAM_SENSOR_UTIL, \"Bypass regulator disable seq_type %d\",\n"
+     "\t\t\t\t\tpd->seq_type);\n"),
+]
+
+
 def main(argv):
     root = argv[1].rstrip("/")
     done = 0
