@@ -322,6 +322,15 @@ module_param_string(sec_oled_wp, sec_oled_wp, sizeof(sec_oled_wp), 0444);
 /* 0: the panel's mi,max-brightness-clone (0xfff without it, as stock); else this value */
 static uint max_brightness_clone;
 module_param(max_brightness_clone, uint, 0444);
+
+/*
+ * Multiplier applied to SDM's brightness_clone writes before notifying MiBrightness.
+ * On fuxi with max_brightness_clone=16383, SDM caps manual max at 4095 while
+ * MiBrightness maps 0..8191 linearly to panel0-backlight 0..2047. Default 2 aligns
+ * 0..4095 -> 0..8190 -> 0..2047; set to 1 via sysfs to disable.
+ */
+static uint clone_scale = 2;
+module_param(clone_scale, uint, 0644);
 static uint fps = 120;
 module_param(fps, uint, 0444);
 static uint owner_uid = 1000;                /* system:system, as init's rc chowns these files */
@@ -3235,13 +3244,20 @@ static void k618_clone_fallback(int disp_id, u32 clone)
 
 static void k618_set_clone(int disp_id, u32 clone)
 {
+	u32 max_c;
+
 	if (!disp_ok(disp_id))
 		return;
 	/*
 	 * stock mi_dsi_panel_set_brightness_clone() (0x1888d4): at most the maximum; the thermal
 	 * limit (panel+0x9a8) only without mi,thermal-dimming-flag, which all four panels set
 	 */
-	clone = min(clone, k618_max_clone(disp_id));
+	max_c = k618_max_clone(disp_id);
+
+	if (clone_scale > 1)
+		clone = (u32)min_t(u64, (u64)clone * clone_scale, max_c);
+	else
+		clone = min(clone, max_c);
 	g_mi->brightness_clone[disp_id] = clone;
 	k618_notify_u32(disp_id, MI_DISP_EVENT_BRIGHTNESS_CLONE, clone);
 	k618_clone_fallback(disp_id, clone);
