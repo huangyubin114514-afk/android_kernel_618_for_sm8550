@@ -331,6 +331,14 @@ module_param(max_brightness_clone, uint, 0444);
  */
 static uint clone_scale = 2;
 module_param(clone_scale, uint, 0644);
+
+/*
+ * When > 0, bypass MiBrightness's 2047 SDR clamp and map raw SDM brightness_clone
+ * (0..4095) linearly to panel0-backlight (0..min(manual_bl_max, bd->max_brightness)).
+ * 0 = MiBrightness path (with clone_scale). 2047 = 500 nits, 2925 = ~800 nits, 4095 = peak.
+ */
+static uint manual_bl_max = 2925;
+module_param(manual_bl_max, uint, 0644);
 static uint fps = 120;
 module_param(fps, uint, 0444);
 static uint owner_uid = 1000;                /* system:system, as init's rc chowns these files */
@@ -3253,6 +3261,24 @@ static void k618_set_clone(int disp_id, u32 clone)
 	 * limit (panel+0x9a8) only without mi,thermal-dimming-flag, which all four panels set
 	 */
 	max_c = k618_max_clone(disp_id);
+
+	if (manual_bl_max) {
+		struct backlight_device *bd = backlight_device_get_by_name(bl_name);
+
+		if (bd) {
+			u32 cap = min_t(u32, manual_bl_max, bd->props.max_brightness);
+			u32 in_max = (max_c > 4095) ? 4095 : max_c;
+			unsigned long level;
+
+			level = mult_frac((unsigned long)min(clone, in_max), cap, in_max);
+			if (clone && level < min_level)
+				level = min_t(unsigned long, min_level, cap);
+			g_mi->brightness_clone[disp_id] = min(clone, max_c);
+			backlight_device_set_brightness(bd, level);
+			put_device(&bd->dev);
+			return;
+		}
+	}
 
 	if (clone_scale > 1)
 		clone = (u32)min_t(u64, (u64)clone * clone_scale, max_c);
