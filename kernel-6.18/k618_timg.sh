@@ -44,13 +44,13 @@ PO="$PO deny_panic_ms=0 deny_wait_ms=0"
 
 
 PO="$PO log_part=rawdump log_from=metadata log_start_ms=${LOG_START_MS:-300} log_poll_ms=${LOG_POLL_MS:-20}"
-PO="$PO log_every_ms=${LOG_EVERY_MS:-2000}"
+PO="$PO log_every_ms=${LOG_EVERY_MS:-0}"
 PO="$PO log_slot_kb=4096 log_buf_kb=4096"
 
 
-PO="$PO log_ring_kb=${LOG_RING_KB:-131072} log_ring_ms=${LOG_RING_MS:-20} log_ring_keep_kb=${LOG_RING_KEEP_KB:-32768}"
+PO="$PO log_ring_kb=${LOG_RING_KB:-0} log_ring_ms=${LOG_RING_MS:-20} log_ring_keep_kb=${LOG_RING_KEEP_KB:-32768}"
 PO="$PO log_ring_skip=${LOG_RING_SKIP:-xiaomi_touch_dev_open,set_src_clk_h8_,qesdsys}"
-PO="$PO log_ring_batch=${LOG_RING_BATCH:-24} log_stall_ms=${LOG_STALL_MS:-5000}"
+PO="$PO log_ring_batch=${LOG_RING_BATCH:-24} log_stall_ms=${LOG_STALL_MS:-0}"
 
 
 PS="${PANICSIG_OPTS:-mode=0 kind_ms=0 context_ms=0 restart_ms=0}"
