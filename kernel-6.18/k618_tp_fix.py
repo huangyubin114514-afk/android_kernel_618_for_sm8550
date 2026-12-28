@@ -7157,6 +7157,25 @@ EDITS += [
 ]
 
 
+# Xiaomi fuxi (SM8550) 5.15 CamX allocates IFE_FD (852x480 NV21) as 614400 B with
+# stride=852 (409088 + 852*240 = 613568 <= 614400). OnePlus 6.12 unconditionally
+# runs ALIGNUP(852, 16) = 864 here (409088 + 864*240 = 616448 > 614400), causing
+# an arm-smmu write fault at end_addr (0x...96000) on both imx800 and ov32c.
+EDITS += [
+    ("camera-kernel/drivers/cam_isp/isp_hw_mgr/isp_hw/vfe_hw/vfe_bus/cam_vfe_bus_ver3.c",
+     "\t\tval = stride;\n"
+     "\t\tCAM_DBG(CAM_ISP, \"VFE:%u io config stride val %u wm config stride: %u\",\n"
+     "\t\t\tbus_priv->common_data.core_index, val, cfg->stride);\n"
+     "\t\tval = ALIGNUP(val, 16);\n",
+     "\t\tval = stride;\n"
+     "\t\tCAM_DBG(CAM_ISP, \"VFE:%u io config stride val %u wm config stride: %u\",\n"
+     "\t\t\tbus_priv->common_data.core_index, val, cfg->stride);\n"
+     "\t\t/* k618: keep raw stride for IFE_FD (fuxi 5.15 CamX allocates for 852, not 864) */\n"
+     "\t\tif (vfe_out_data->out_type != CAM_VFE_BUS_VER3_VFE_OUT_FD)\n"
+     "\t\t\tval = ALIGNUP(val, 16);\n"),
+]
+
+
 def main(argv):
     root = argv[1].rstrip("/")
     done = 0
