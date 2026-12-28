@@ -95,9 +95,9 @@ fi
 
 KSU_REPO=${KSU_REPO:-https://github.com/Baka-SU/BakaSU.git}
 KSU_REF=${KSU_REF:-5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac}
-# SUSFS v2.3.0 input from gki-android16-6.12. BakaSU v1.0.0 already includes
-# SUSFS kernel-side integration, so 10_enable_susfs_for_ksu.patch is skipped when built in.
-SUSFS_REF=${SUSFS_REF:-5e0b2b925865000ca7dce993ecf1d281ee312887}
+# SUSFS v2.4.0 input from gki-android16-6.12 (exact commit pinned by BakaSU v1.0.0).
+# BakaSU v1.0.0 already includes SUSFS kernel-side integration, so 10_enable_susfs_for_ksu.patch is skipped when built in.
+SUSFS_REF=${SUSFS_REF:-89d77f3575e626ee6ad9f820de5b8ee24ca87951}
 SUSFS_GIT=$K618/susfs4ksu
 KSU=$K618/KernelSU
 if [ ! -d $KSU/.git ]; then

@@ -26,7 +26,7 @@
       "name": "SUSFS",
       "path": "k618/susfs4ksu",
       "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
-      "revision": "5e0b2b925865000ca7dce993ecf1d281ee312887"
+      "revision": "89d77f3575e626ee6ad9f820de5b8ee24ca87951"
     },
     {
       "name": "MiCode device",
