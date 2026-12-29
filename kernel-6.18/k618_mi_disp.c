@@ -3301,6 +3301,20 @@ static void k618_set_clone(int disp_id, u32 clone)
 			}
 			if (clone && level < min_level)
 				level = min_t(unsigned long, min_level, cap);
+			{
+				struct dsi_display *d = g_mi->disp[disp_id];
+				struct k618_bl *b = (d && d->panel) ? k618_bl_get(d->panel) : NULL;
+				bool want_hbm = level > 0x7ff;
+
+				/*
+				 * M3/M2 DDIC requires DSI_CMD_SET_MI_HBM_ON to unlock DBV > 0x7ff
+				 * (500..1200 nits) and HBM_OFF when returning <= 0x7ff. Since this
+				 * path bypasses MiBrightness, mirror its HBM transition before 51h.
+				 */
+				if (b && b->hbm_on != want_hbm &&
+				    !k618_hbm(d, want_hbm ? 1 : 0))
+					g_mi->feature_val[disp_id][DISP_FEATURE_HBM] = want_hbm ? 1 : 0;
+			}
 			g_mi->brightness_clone[disp_id] = min(clone, max_c);
 			backlight_device_set_brightness(bd, level);
 			put_device(&bd->dev);
