@@ -218,7 +218,13 @@ $W/common/scripts/config --file $O/.config -d STATIC_USERMODEHELPER
 $W/common/scripts/config --file $O/.config -d ZRAM_DEF_COMP_LZORLE -e ZRAM_DEF_COMP_LZ4
 # Existing upstream capabilities: defer idle KFENCE sampling and retain tmpfs xattrs.
 $W/common/scripts/config --file $O/.config -e KFENCE_DEFERRABLE -e TMPFS_XATTR
+# Allow Box to match local destinations on both IPv4 and IPv6.
+$W/common/scripts/config --file $O/.config -e NETFILTER_XT_MATCH_ADDRTYPE
 $M olddefconfig >> $O/../gki-config.log 2>&1
+grep -qx 'CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y' $O/.config || {
+    echo "k618_gki: missing built-in xt_addrtype" >&2
+    exit 1
+}
 grep -q '^CONFIG_ZRAM_DEF_COMP="lz4"' $O/.config || echo "k618_gki: CONFIG_ZRAM_DEF_COMP is not lz4"
 for c in KFENCE_DEFERRABLE TMPFS_XATTR; do grep -q "^CONFIG_$c=y" $O/.config || echo "k618_gki: CONFIG_$c did not take"; done
 for c in CPU_FREQ_GOV_SUGOV_EXT CPUFREQ_TESTBENCH; do grep -q "^CONFIG_$c=y" $O/.config || echo "k618_gki: CONFIG_$c did not take"; done
