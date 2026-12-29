@@ -335,16 +335,16 @@ module_param(clone_scale, uint, 0644);
 /*
  * When > 0, bypass MiBrightness's 2047 SDR clamp and map raw SDM brightness_clone
  * (0..manual_bl_in_max) to panel0-backlight (0..min(manual_bl_max, bd->max_brightness)).
- * On fuxi, SDM writes 0..2047 at manual 0..100% (brt=0.71425 -> clone=2047), so
- * manual_bl_in_max defaults to 2047 (previously hardcoded 4095 halved manual max).
+ * On fuxi at thermal cur_state=200, SDM writes 0..4095 across manual 0..100% (thermal
+ * cur_state=100 caps SDM at 2047), so manual_bl_in_max defaults to 4095.
  * 0 = MiBrightness path (with clone_scale). 2047 = 500 nits, 2925 = ~800 nits, 4095 = peak.
  */
 static uint manual_bl_max = 2925;
 module_param(manual_bl_max, uint, 0644);
-static uint manual_bl_in_max = 2047;
+static uint manual_bl_in_max = 4095;
 module_param(manual_bl_in_max, uint, 0644);
-/* 0 = linear, 1 = 50/50 integer sqrt + linear perceptual curve (matches stock low/mid feel) */
-static uint manual_bl_curve = 1;
+/* 0 = linear (default), 1 = 50/50 integer sqrt + linear perceptual curve */
+static uint manual_bl_curve = 0;
 module_param(manual_bl_curve, uint, 0644);
 static uint fps = 120;
 module_param(fps, uint, 0444);
@@ -2198,10 +2198,10 @@ static int k618_dimming(struct dsi_display *d, int on)
  *   Other panels: hbm-on / hbm-off as parsed, the state kept for the local-HBM paths (stock
  *   keeps feature_val[HBM] on every panel; set_lhbm_fod_locked reads it, 0x18d4e0 / 0x18d544).
  */
-static int k618_hbm(struct dsi_display *d, int val)
+static int k618_hbm_bl(struct dsi_display *d, int val, u32 off_bl)
 {
-	static const u8 dbv_7ff[2] = { 0x07, 0xff };
 	static const u8 on53 = 0x28, off53 = 0x20, zero53;
+	u8 dbv_off[2] = { (off_bl >> 8) & 0xff, off_bl & 0xff };
 	struct dsi_panel *p = d->panel;
 	struct k618_bl *b;
 	int rc;
@@ -2235,16 +2235,22 @@ static int k618_hbm(struct dsi_display *d, int val)
 		}
 		rc = dsi_panel_tx_cmd_set(p, DSI_CMD_SET_MI_HBM_ON, false);
 		b->hbm_on = true;
+		b->last_bl = 0x7ff;
 	} else {
-		k618_patch_reg(b, p, K618_UPD_HBM_OFF, 0x51, dbv_7ff, 2, true);
+		k618_patch_reg(b, p, K618_UPD_HBM_OFF, 0x51, dbv_off, 2, true);
 		k618_patch_reg(b, p, K618_UPD_HBM_OFF, 0x53, b->is_m2 ? &off53 : &zero53, 1, false);
 		rc = dsi_panel_tx_cmd_set(p, DSI_CMD_SET_MI_HBM_OFF, false);
 		b->hbm_on = false;
+		b->last_bl = off_bl;
 	}
-	b->last_bl = 0x7ff;
 out:
 	mutex_unlock(&p->panel_lock);
 	return rc;
+}
+
+static int k618_hbm(struct dsi_display *d, int val)
+{
+	return k618_hbm_bl(d, val, 0x7ff);
 }
 
 /*
@@ -3274,7 +3280,7 @@ static void k618_set_clone(int disp_id, u32 clone)
 
 		if (bd) {
 			u32 cap = min_t(u32, manual_bl_max, bd->props.max_brightness);
-			u32 in_max = manual_bl_in_max ? manual_bl_in_max : 2047;
+			u32 in_max = manual_bl_in_max ? manual_bl_in_max : 4095;
 			u32 c;
 			unsigned long level;
 
@@ -3312,8 +3318,11 @@ static void k618_set_clone(int disp_id, u32 clone)
 				 * path bypasses MiBrightness, mirror its HBM transition before 51h.
 				 */
 				if (b && b->hbm_on != want_hbm &&
-				    !k618_hbm(d, want_hbm ? 1 : 0))
+				    !k618_hbm_bl(d, want_hbm ? 1 : 0,
+						 want_hbm ? 0x7ff : (u32)level)) {
 					g_mi->feature_val[disp_id][DISP_FEATURE_HBM] = want_hbm ? 1 : 0;
+					k618_notify_u32(disp_id, MI_DISP_EVENT_HBM, want_hbm ? 1 : 0);
+				}
 			}
 			g_mi->brightness_clone[disp_id] = min(clone, max_c);
 			backlight_device_set_brightness(bd, level);
