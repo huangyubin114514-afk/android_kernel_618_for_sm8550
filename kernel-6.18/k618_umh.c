@@ -9,6 +9,7 @@
 
 #define AT_FDCWD	-100
 #define O_RDONLY	0
+#define EEXIST_ERRNO	17
 
 static long sys4(long n, long a, long b, long c, long d)
 {
@@ -45,7 +46,7 @@ void k618_umh_main(long *sp)
 	/* argv[2], when there is one, is this module's parameters -- a user pointer, as the
 	 * syscall wants; otherwise the empty string, which is what init passes for "no parameters" */
 	ret = sys4(SYS_finit_module, fd, (long)(sp[0] > 2 ? argv[2] : ""), 0, 0);
-	die(ret == 0 ? 0 : 1);
+	die(ret == 0 ? 0 : (ret == -EEXIST_ERRNO ? 5 : 1));
 }
 
 __attribute__((naked, noreturn)) void _start(void)

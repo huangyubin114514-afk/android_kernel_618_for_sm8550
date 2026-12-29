@@ -49,7 +49,7 @@
 +	dev_t dev;
 +	unsigned long ino;
 +	loff_t size;
-+} fuxi_bad_dlkm[384];
++} fuxi_bad_dlkm[512];
 +static unsigned int fuxi_bad_count, fuxi_bad_hits;
 +
 +static bool fuxi_bad_dlkm_seen(struct inode *inode, bool remember)

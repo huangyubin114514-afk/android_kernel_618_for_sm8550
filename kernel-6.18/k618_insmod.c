@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /* Device compatibility. */
+#include <linux/errno.h>
 #include <linux/file.h>
 #include <linux/fs.h>
 #include <linux/kernel.h>
@@ -18,7 +19,7 @@ module_param(max, uint, 0444);
 static char tolerate_comm[64];
 module_param_string(tolerate_comm, tolerate_comm, sizeof(tolerate_comm), 0444);
 
-static unsigned int tried, failed, tolerated, comm_tolerated;
+static unsigned int tried, already, failed, tolerated, comm_tolerated;
 
 /* is the loading process one of tolerate_comm? */
 static bool comm_listed(void)
@@ -87,6 +88,14 @@ static int k618_finit_ret(struct kretprobe_instance *ri, struct pt_regs *regs)
 
 	if (ret >= 0)
 		return 0;
+	if (ret == -EEXIST) {
+		already++;
+		if (comm_listed())
+			regs->regs[0] = 0;
+		pr_info("k618_insmod: ALREADY LOADED %s (at %llu ms)\n",
+			d->path, div_u64(local_clock(), NSEC_PER_MSEC));
+		return 0;
+	}
 	failed++;
 	if (tolerate_listed(regs, d->path, ret))
 		return 0;
@@ -118,6 +127,14 @@ static int k618_init_ret(struct kretprobe_instance *ri, struct pt_regs *regs)
 
 	if (ret >= 0)
 		return 0;
+	if (ret == -EEXIST) {
+		already++;
+		if (comm_listed())
+			regs->regs[0] = 0;
+		pr_info("k618_insmod: ALREADY LOADED (init_module) (at %llu ms)\n",
+			div_u64(local_clock(), NSEC_PER_MSEC));
+		return 0;
+	}
 	failed++;
 	if (tolerate_listed(regs, "(init_module)", ret))
 		return 0;
@@ -162,8 +179,8 @@ static void __exit k618_insmod_exit(void)
 		unregister_kretprobe(&k618_finit_krp);
 	if (init_on)
 		unregister_kretprobe(&k618_init_krp);
-	pr_emerg("k618_insmod: %u loads tried, %u failed, %u tolerated, %u answered as loaded for '%s'\n",
-		 tried, failed, tolerated, comm_tolerated, tolerate_comm);
+	pr_emerg("k618_insmod: %u loads tried, %u already, %u failed, %u tolerated, %u answered as loaded for '%s'\n",
+		 tried, already, failed, tolerated, comm_tolerated, tolerate_comm);
 }
 module_init(k618_insmod_init);
 module_exit(k618_insmod_exit);

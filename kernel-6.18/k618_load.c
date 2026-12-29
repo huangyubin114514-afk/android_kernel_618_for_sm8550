@@ -25,7 +25,7 @@ module_param(flush_ms, uint, 0444);
 extern unsigned int k618_probe_flush(unsigned int spin_ms);
 static unsigned int (*flush)(unsigned int);
 
-static unsigned int n_loaded, n_refused, n_died, n_noloader;
+static unsigned int n_loaded, n_already, n_refused, n_died, n_noloader;
 
 static unsigned long long now_ms(void)
 {
@@ -167,6 +167,10 @@ static void load_one(const char *name, unsigned int n, unsigned int total)
 		n_died++;
 		pr_emerg("k618_load: %u/%u %s: FAULTED in its init() (signal %d, %llu ms)%s%s\n",
 			 n, total, name, ret & 0x7f, now_ms() - t0, args ? " with " : "", args ?: "");
+	} else if (ret == (5 << 8)) {		/* exit(5): -EEXIST, already loaded earlier */
+		n_already++;
+		pr_emerg("k618_load: %u/%u %s: already loaded (%llu ms)%s%s\n", n, total, name,
+			 now_ms() - t0, args ? " with " : "", args ?: "");
 	} else if (ret == (1 << 8)) {		/* exit(1): the kernel refused the module */
 		n_refused++;
 		pr_emerg("k618_load: %u/%u %s: refused (%llu ms)%s%s\n", n, total, name,
@@ -223,8 +227,8 @@ static int __init k618_load_init(void)
 			break;
 		}
 	}
-	pr_emerg("k618_load: done: %u loaded, %u refused, %u died, %u not tried of %u, at %llu ms\n",
-		 n_loaded, n_refused, n_died, n_noloader, total, now_ms());
+	pr_emerg("k618_load: done: %u loaded, %u already, %u refused, %u died, %u not tried of %u, at %llu ms\n",
+		 n_loaded, n_already, n_refused, n_died, n_noloader, total, now_ms());
 	kfree(buf);
 	kfree(opts_text);
 	kfree(cmdline_text);
