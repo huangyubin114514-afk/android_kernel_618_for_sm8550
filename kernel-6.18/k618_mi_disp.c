@@ -334,11 +334,18 @@ module_param(clone_scale, uint, 0644);
 
 /*
  * When > 0, bypass MiBrightness's 2047 SDR clamp and map raw SDM brightness_clone
- * (0..4095) linearly to panel0-backlight (0..min(manual_bl_max, bd->max_brightness)).
+ * (0..manual_bl_in_max) to panel0-backlight (0..min(manual_bl_max, bd->max_brightness)).
+ * On fuxi, SDM writes 0..2047 at manual 0..100% (brt=0.71425 -> clone=2047), so
+ * manual_bl_in_max defaults to 2047 (previously hardcoded 4095 halved manual max).
  * 0 = MiBrightness path (with clone_scale). 2047 = 500 nits, 2925 = ~800 nits, 4095 = peak.
  */
 static uint manual_bl_max = 2925;
 module_param(manual_bl_max, uint, 0644);
+static uint manual_bl_in_max = 2047;
+module_param(manual_bl_in_max, uint, 0644);
+/* 0 = linear, 1 = 50/50 integer sqrt + linear perceptual curve (matches stock low/mid feel) */
+static uint manual_bl_curve = 1;
+module_param(manual_bl_curve, uint, 0644);
 static uint fps = 120;
 module_param(fps, uint, 0444);
 static uint owner_uid = 1000;                /* system:system, as init's rc chowns these files */
@@ -3267,10 +3274,31 @@ static void k618_set_clone(int disp_id, u32 clone)
 
 		if (bd) {
 			u32 cap = min_t(u32, manual_bl_max, bd->props.max_brightness);
-			u32 in_max = (max_c > 4095) ? 4095 : max_c;
+			u32 in_max = manual_bl_in_max ? manual_bl_in_max : 2047;
+			u32 c;
 			unsigned long level;
 
-			level = mult_frac((unsigned long)min(clone, in_max), cap, in_max);
+			if (max_c && in_max > max_c)
+				in_max = max_c;
+			c = min(clone, in_max);
+			if (!c) {
+				level = 0;
+			} else if (c >= in_max) {
+				level = cap;
+			} else if (manual_bl_curve) {
+				/*
+				 * Monotonic integer-only blend: 50% sqrt + 50% linear.
+				 * Aligns low/mid brightness closer to stock 5.15 panel curve
+				 * (e.g. ~5.7% -> ~529 vs stock 505) without floating point.
+				 */
+				unsigned long lin = mult_frac((unsigned long)c, 1000, in_max);
+				unsigned long sq = int_sqrt(mult_frac((unsigned long)c, 1000000, in_max));
+				unsigned long norm = (lin + sq) >> 1;
+
+				level = mult_frac(norm, cap, 1000);
+			} else {
+				level = mult_frac((unsigned long)c, cap, in_max);
+			}
 			if (clone && level < min_level)
 				level = min_t(unsigned long, min_level, cap);
 			g_mi->brightness_clone[disp_id] = min(clone, max_c);
