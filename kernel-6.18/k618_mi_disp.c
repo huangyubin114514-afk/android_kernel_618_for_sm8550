@@ -766,6 +766,7 @@ struct k618_bl {
 	bool pre_done;	/* k618_mi_disp_bl_pre() ran for the write in progress */
 	bool em_16p;	/* stock panel+0xc14: the panel is in 16-pulse (1920 Hz) emission */
 	bool qsync_on;	/* stock panel+0xea0 */
+	u32 m3_lp_bl;	/* new normal backlight request since LP entry */
 	bool hbm_on;	/* stock feature_val[DISP_FEATURE_HBM] (panel+0x8f0) */
 
 	/* AOD and fingerprint */
@@ -2071,6 +2072,8 @@ void k618_mi_disp_post_lp(struct dsi_panel *panel, int rc)
 		k618_hw_state(panel, false);	/* stock dsi_panel_set_lp1/lp2(): not lit, no rate */
 	if (!b || rc)
 		return;
+	if (b->is_m3 && !b->in_lp)
+		b->m3_lp_bl = 0;
 	b->in_lp = true;
 	k618_doze_send(b, panel);
 }
@@ -2088,11 +2091,28 @@ void k618_mi_disp_pre_nolp(struct dsi_panel *panel)
 	u32 lvl;
 	u8 dbv[2];
 
-	if (!b || !b->is_m2)
+	if (!b || (!b->is_m2 && !b->is_m3))
 		return;
-	lvl = k618_in_doze(b) ? k618_doze_dbv(b) : b->last_bl;
-	if (!lvl)
-		return;
+	if (b->is_m3) {
+		/*
+		 * M3 NOLP also contains 51h. Use its per-mode update table,
+		 * including zero to clear the previous invocation's packet.
+		 * Never replay a bright level cached before LP or during FOD.
+		 */
+		lvl = 0;
+		if (k618_in_doze(b))
+			lvl = b->panel_state == K618_PANEL_STATE_DOZE_LOW ?
+				b->doze_lbm_dbv : b->doze_hbm_dbv;
+		else if (b->in_lp && b->m3_lp_bl == b->last_bl &&
+			 !k618_fod_lit(b, k618_panel_id(panel)))
+			lvl = b->last_bl;
+		pr_info_ratelimited("M3 NOLP dbv=%u last=%u lp_dbv=%u\n",
+				    lvl, b->last_bl, b->m3_lp_bl);
+	} else {
+		lvl = k618_in_doze(b) ? k618_doze_dbv(b) : b->last_bl;
+		if (!lvl)
+			return;
+	}
 	k618_dbv2(dbv, lvl);
 	k618_patch_reg(b, panel, K618_UPD_NOLP, 0x51, dbv, 2, true);
 }
@@ -2226,6 +2246,18 @@ static int k618_hbm_bl(struct dsi_display *d, int val, u32 off_bl)
 			b->hbm_on = val == 1;
 		goto out;
 	}
+	/*
+	 * M3 HBM_ON is a fixed 51 07 ff, not a mode bit. A repeated
+	 * HAL ON after the clone write would replace the applied DBV
+	 * (and the level used by fingerprint-off) with 2047.
+	 */
+	if (b->is_m3 && manual_bl_max && val == 1 && b->hbm_on &&
+	    b->last_bl > 0x7ff && !b->in_lp && !k618_in_doze(b) &&
+	    !k618_fod_lit(b, k618_panel_id(p))) {
+		pr_info_ratelimited("M3 duplicate HBM ON kept dbv=%u\n", b->last_bl);
+		rc = 0;
+		goto out;
+	}
 	if (val == 1) {
 		if (b->is_m2) {
 			k618_em_switch(b, p, 0x7ff);
@@ -2234,15 +2266,21 @@ static int k618_hbm_bl(struct dsi_display *d, int val, u32 off_bl)
 			k618_patch_reg(b, p, K618_UPD_HBM_ON, 0x53, &zero53, 1, false);
 		}
 		rc = dsi_panel_tx_cmd_set(p, DSI_CMD_SET_MI_HBM_ON, false);
-		b->hbm_on = true;
-		b->last_bl = 0x7ff;
+		if (!rc) {
+			b->hbm_on = true;
+			b->last_bl = 0x7ff;
+		}
 	} else {
 		k618_patch_reg(b, p, K618_UPD_HBM_OFF, 0x51, dbv_off, 2, true);
 		k618_patch_reg(b, p, K618_UPD_HBM_OFF, 0x53, b->is_m2 ? &off53 : &zero53, 1, false);
 		rc = dsi_panel_tx_cmd_set(p, DSI_CMD_SET_MI_HBM_OFF, false);
-		b->hbm_on = false;
-		b->last_bl = off_bl;
+		if (!rc) {
+			b->hbm_on = false;
+			b->last_bl = off_bl;
+		}
 	}
+	if (rc)
+		pr_warn_ratelimited("HBM val=%d failed rc=%d\n", val, rc);
 out:
 	mutex_unlock(&p->panel_lock);
 	return rc;
@@ -3185,6 +3223,8 @@ static int k618_set_feature(int disp_id, u32 feature_id, int val)
 		break;
 	case DISP_FEATURE_HBM:
 		rc = k618_hbm(d, val);
+		if (rc)
+			return rc;
 		k618_notify_u32(disp_id, MI_DISP_EVENT_HBM, val);
 		break;
 	case DISP_FEATURE_FLAT_MODE:
@@ -3325,7 +3365,8 @@ static void k618_set_clone(int disp_id, u32 clone)
 				}
 			}
 			g_mi->brightness_clone[disp_id] = min(clone, max_c);
-			backlight_device_set_brightness(bd, level);
+			if (backlight_device_set_brightness(bd, level))
+				pr_warn_ratelimited("clone %u: failed to apply dbv=%lu\n", clone, level);
 			put_device(&bd->dev);
 			return;
 		}
@@ -3490,6 +3531,9 @@ void k618_mi_disp_bl(struct dsi_panel *panel, u32 bl_lvl)
 	b = k618_bl_get(panel);
 	if (b) {
 		b->last_bl = b->pre_done ? b->req_bl : bl_lvl;
+		if (b->is_m3 && b->in_lp)
+			b->m3_lp_bl = !b->direct && !k618_in_doze(b) &&
+				!k618_fod_lit(b, k618_panel_id(panel)) ? b->last_bl : 0;
 		b->pre_done = false;
 		/* the 42 02 0b: the first level after the fingerprint area went off (k618_lhbm_dimming) */
 		if (b->lhbm_dimming && b->last_bl && !k618_fod_lit(b, k618_panel_id(panel)))
@@ -3866,6 +3910,39 @@ static ssize_t brightness_clone_store(struct device *d, struct device_attribute 
 }
 static DEVICE_ATTR_RW(brightness_clone);
 
+/* One optional fixed DCS read, no polling and no register writes.
+ * Report the raw bytes (not luminance) next to the driver's cached state. */
+static ssize_t m3_dbv_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	int id = k618_dev_id(dev);
+	struct dsi_display *d = g_mi->disp[id];
+	struct dsi_panel *p;
+	struct k618_bl *b;
+	u8 raw[2] = {};
+	int rc;
+
+	if (!d || !d->panel)
+		return -ENODEV;
+	p = d->panel;
+	mutex_lock(&d->display_lock);
+	mutex_lock(&p->panel_lock);
+	b = k618_bl_get(p);
+	if (!b || !b->is_m3 || !p->panel_initialized || b->in_lp ||
+	    k618_in_doze(b) || k618_fod_lit(b, id)) {
+		rc = -EAGAIN;
+		goto out;
+	}
+	rc = k618_dcs_read(p, 0x52, raw, sizeof(raw));
+	rc = sysfs_emit(buf, "read_rc=%d raw=%02x%02x last=%u hbm=%d clone=%u\n",
+			rc, raw[0], raw[1], b->last_bl, b->hbm_on,
+			g_mi->brightness_clone[id]);
+out:
+	mutex_unlock(&p->panel_lock);
+	mutex_unlock(&d->display_lock);
+	return rc;
+}
+static DEVICE_ATTR(m3_dbv, 0400, m3_dbv_show, NULL);
+
 static ssize_t doze_brightness_show(struct device *d, struct device_attribute *a, char *b)
 { return sysfs_emit(b, "%u\n", g_mi->doze_brightness[k618_dev_id(d)]); }
 static ssize_t doze_brightness_store(struct device *d, struct device_attribute *a,
@@ -3953,6 +4030,7 @@ static struct attribute *k618_attrs[] = {
 	&dev_attr_dynamic_fps.attr,
 	&dev_attr_max_brightness_clone.attr,
 	&dev_attr_brightness_clone.attr,
+	&dev_attr_m3_dbv.attr,
 	&dev_attr_doze_brightness.attr,
 	&dev_attr_disp_param.attr,
 	&dev_attr_cell_id.attr,
