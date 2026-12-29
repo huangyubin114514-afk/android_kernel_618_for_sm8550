@@ -1,0 +1,82 @@
+--- a/drivers/input/misc/pm8941-pwrkey.c
++++ b/drivers/input/misc/pm8941-pwrkey.c
+@@ -9,6 +9,8 @@
+ #include <linux/errno.h>
+ #include <linux/input.h>
+ #include <linux/interrupt.h>
++#include <linux/irq.h>
++#include <linux/workqueue.h>
+ #include <linux/kernel.h>
+ #include <linux/ktime.h>
+ #include <linux/log2.h>
+@@ -82,6 +84,7 @@
+ 	u32 sw_debounce_time_us;
+ 	ktime_t sw_debounce_end_time;
+ 	u32 req_delay;
++	struct delayed_work resin_check;
+ 	bool last_status;
+ 	bool pull_up;
+ 	const struct pm8941_data *data;
+@@ -337,6 +340,41 @@
+ 	.suspend = pm8941_pwrkey_suspend,
+ 	.resume = pm8941_pwrkey_resume,
+ };
++
++/* PMK8550 PON_HLOS, RESIN interrupt 6. Do not touch the power key. */
++static void fuxi_resin_check(struct work_struct *work)
++{
++	struct pm8941_pwrkey *key = container_of(to_delayed_work(work),
++						struct pm8941_pwrkey, resin_check);
++	unsigned int enabled, status;
++	int err;
++
++	err = regmap_read(key->regmap, key->baseaddr + 0x15, &enabled);
++	if (err) {
++		dev_warn(key->dev, "fuxi-resin: IRQ enable read failed %d\n", err);
++		return;
++	}
++	if (enabled & BIT(6)) {
++		dev_info(key->dev, "fuxi-resin: IRQ %d already enabled\n", key->irq);
++		return;
++	}
++	err = regmap_read(key->regmap, key->baseaddr + PON_RT_STS, &status);
++	if (err || (status & key->data->status_bit)) {
++		dev_warn(key->dev, "fuxi-resin: key busy or unreadable, leaving IRQ alone\n");
++		return;
++	}
++
++	/* Let the irqchip serialize the mask/unmask and restore the APID gate. */
++	irq_set_status_flags(key->irq, IRQ_DISABLE_UNLAZY);
++	disable_irq(key->irq);
++	enable_irq(key->irq);
++	irq_clear_status_flags(key->irq, IRQ_DISABLE_UNLAZY);
++	err = regmap_read(key->regmap, key->baseaddr + 0x15, &enabled);
++	if (err || !(enabled & BIT(6)))
++		dev_warn(key->dev, "fuxi-resin: IRQ enable verification failed\n");
++	else
++		dev_info(key->dev, "fuxi-resin: restored IRQ %d without rebind\n", key->irq);
++}
+ 
+ static int pm8941_pwrkey_probe(struct platform_device *pdev)
+ {
+@@ -479,6 +517,12 @@
+ 	platform_set_drvdata(pdev, pwrkey);
+ 	device_init_wakeup(&pdev->dev, 1);
+ 
++	INIT_DELAYED_WORK(&pwrkey->resin_check, fuxi_resin_check);
++	if (pwrkey->code == KEY_VOLUMEDOWN && pwrkey->baseaddr == 0x1300 &&
++	    of_device_is_compatible(pdev->dev.of_node, "qcom,pmk8350-resin"))
++		queue_delayed_work(system_freezable_wq, &pwrkey->resin_check,
++				   msecs_to_jiffies(35000));
++
+ 	return 0;
+ }
+ 
+@@ -486,6 +530,7 @@
+ {
+ 	struct pm8941_pwrkey *pwrkey = platform_get_drvdata(pdev);
+ 
++	cancel_delayed_work_sync(&pwrkey->resin_check);
+ 	if (pwrkey->data->supports_ps_hold_poff_config)
+ 		unregister_reboot_notifier(&pwrkey->reboot_notifier);
+ }

@@ -178,6 +178,9 @@ if [ "$(cat $SP_STAMP 2>/dev/null)" != "$SP_SUM" ]; then
 	echo "$SP_SUM" > $SP_STAMP
 	echo "k618_gki: SUSFS $(sed -n 's/^#define SUSFS_VERSION "\(.*\)"/\1/p' $W/common/include/linux/susfs.h) added ($(grep -c '^@@' $SP) hunks, $SP_SUM)"
 fi
+if ! grep -q fuxi_bad_dlkm_seen "$W/common/kernel/module/main.c"; then
+	(cd "$W/common" && patch -p1 --batch -F0 < "$K618_DIR/fuxi-dlkm.patch")
+fi
 ln -sfn $KSU/kernel $W/common/drivers/kernelsu
 grep -q 'kernelsu/' $W/common/drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> $W/common/drivers/Makefile
 grep -q 'drivers/kernelsu/Kconfig' $W/common/drivers/Kconfig \

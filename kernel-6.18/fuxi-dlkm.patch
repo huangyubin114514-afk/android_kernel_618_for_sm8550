@@ -1,0 +1,110 @@
+--- a/kernel/module/internal.h
++++ b/kernel/module/internal.h
+@@ -81,6 +81,7 @@
+ 	char *secstrings, *strtab;
+ 	unsigned long symoffs, stroffs, init_typeoffs, core_typeoffs;
+ 	bool sig_ok;
++	bool fuxi_legacy_abi;
+ #ifdef CONFIG_KALLSYMS
+ 	unsigned long mod_kallsyms_init_off;
+ #endif
+--- a/kernel/module/main.c
++++ b/kernel/module/main.c
+@@ -19,6 +19,8 @@
+ #include <linux/fs.h>
+ #include <linux/kernel.h>
+ #include <linux/kernel_read_file.h>
++#include <linux/magic.h>
++#include <linux/timekeeping.h>
+ #include <linux/kstrtox.h>
+ #include <linux/slab.h>
+ #include <linux/vmalloc.h>
+@@ -2139,6 +2141,14 @@
+ 	}
+ 
+ 	if (shdr->sh_size != sizeof(struct module)) {
++		const char *magic = info->index.info ? get_modinfo(info, "vermagic") : NULL;
++
++		if (magic && !strncmp(magic, "5.15.", 5)) {
++			info->fuxi_legacy_abi = true;
++			pr_warn_once("fuxi: refusing 5.15 DLKM files with incompatible struct module (first: %s)\n",
++				     info->name ?: "unknown");
++			return -ENOEXEC;
++		}
+ 		pr_err("module %s: .gnu.linkonce.this_module section size must match the kernel's built struct module size at run time\n",
+ 		       info->name ?: "(missing .modinfo section or name field)");
+ 		return -ENOEXEC;
+@@ -3734,6 +3744,47 @@
+ 	return u->ret;
+ }
+ 
++/*
++ * Second-stage modprobe walks the same immutable Android 5.15 dependency
++ * trees many times. Remember only confirmed ABI failures, for early boot.
++ * A miss (including a full table) falls through to the regular loader.
++ * No successful result, data pointer or module reference is cached.
++ */
++static DEFINE_SPINLOCK(fuxi_dlkm_lock);
++static struct {
++	dev_t dev;
++	unsigned long ino;
++	loff_t size;
++} fuxi_bad_dlkm[384];
++static unsigned int fuxi_bad_count, fuxi_bad_hits;
++
++static bool fuxi_bad_dlkm_seen(struct inode *inode, bool remember)
++{
++	unsigned int i, hits = 0;
++	bool seen;
++	loff_t size = i_size_read(inode);
++
++	spin_lock(&fuxi_dlkm_lock);
++	for (i = 0; i < fuxi_bad_count; i++)
++		if (fuxi_bad_dlkm[i].dev == inode->i_sb->s_dev &&
++		    fuxi_bad_dlkm[i].ino == inode->i_ino &&
++		    fuxi_bad_dlkm[i].size == size)
++			break;
++	seen = i < fuxi_bad_count;
++	if (!seen && remember && i < ARRAY_SIZE(fuxi_bad_dlkm)) {
++		fuxi_bad_dlkm[i].dev = inode->i_sb->s_dev;
++		fuxi_bad_dlkm[i].ino = inode->i_ino;
++		fuxi_bad_dlkm[i].size = size;
++		fuxi_bad_count++;
++	} else if (seen && !remember) {
++		hits = ++fuxi_bad_hits;
++	}
++	spin_unlock(&fuxi_dlkm_lock);
++	if (hits && is_power_of_2(hits))
++		pr_info("fuxi: avoided %u duplicate 5.15 DLKM reads\n", hits);
++	return seen;
++}
++
+ static int init_module_from_file(struct file *f, const char __user * uargs, int flags)
+ {
+ 	bool compressed = !!(flags & MODULE_INIT_COMPRESSED_FILE);
+@@ -3741,6 +3792,13 @@
+ 	void *buf = NULL;
+ 	int len;
+ 	int err;
++
++	struct inode *inode = file_inode(f);
++	bool cache = !flags && inode->i_sb->s_magic == EROFS_SUPER_MAGIC_V1 &&
++		     sb_rdonly(inode->i_sb) && ktime_get_boottime_seconds() < 90;
++
++	if (cache && fuxi_bad_dlkm_seen(inode, false))
++		return -ENOEXEC;
+ 
+ 	len = kernel_read_file(f, 0, &buf, INT_MAX, NULL,
+ 			       compressed ? READING_MODULE_COMPRESSED :
+@@ -3770,7 +3828,10 @@
+ 		info.len = len;
+ 	}
+ 
+-	return load_module(&info, uargs, flags);
++	err = load_module(&info, uargs, flags);
++	if (cache && err == -ENOEXEC && info.fuxi_legacy_abi)
++		fuxi_bad_dlkm_seen(inode, true);
++	return err;
+ }
+ 
+ static int idempotent_init_module(struct file *f, const char __user * uargs, int flags)
