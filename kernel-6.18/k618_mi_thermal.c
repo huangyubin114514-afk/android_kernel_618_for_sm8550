@@ -2,7 +2,9 @@
 /* Device compatibility. */
 #define pr_fmt(fmt) "k618_mithermal: " fmt
 
+#include <linux/backlight.h>
 #include <linux/cleanup.h>
+#include <linux/jiffies.h>
 #include <linux/cpufreq.h>
 #include <linux/cpumask.h>
 #include <linux/device.h>
@@ -93,6 +95,7 @@ struct k618_cpufreq_dev {
 	struct list_head node;
 	struct cpufreq_policy *policy;
 	struct freq_qos_request qos_req;
+	struct freq_qos_request display_req;
 	unsigned int cpu;		/* policy->cpu -- the N mi_thermald writes as "cpuN" */
 	unsigned int max_level;		/* last index of freq_table */
 	unsigned int cur_level;
@@ -134,6 +137,8 @@ static void k618_cpu_set_limit(unsigned int cpu, unsigned int freq)
 
 static void k618_cpufreq_free(struct k618_cpufreq_dev *cd)
 {
+	if (freq_qos_request_active(&cd->display_req))
+		freq_qos_remove_request(&cd->display_req);
 	freq_qos_remove_request(&cd->qos_req);
 	cpufreq_cpu_put(cd->policy);
 	kfree(cd->freq_table);
@@ -289,7 +294,7 @@ static ssize_t name##_store(struct device *dev, struct device_attribute *attr,	\
 										\
 	if (kstrtoint(buf, 10, &val))						\
 		return -EINVAL;							\
-	var = val;								\
+	WRITE_ONCE(var, val);							\
 	return count;								\
 }										\
 static DEVICE_ATTR(name, mode, name##_show, name##_store)
@@ -334,7 +339,113 @@ K618_STR_ATTR(board_sensor_second_temp, board_sensor_second_temp, 0664);
 K618_STR_ATTR(board_sensor_other_temp, board_sensor_other_temp, 0664);
 K618_STR_ATTR(ambient_sensor_temp, ambient_sensor_temp, 0664);
 
-/* (6) board_sensor_temp: store the string, and hand whole degrees to the charging driver */
+/* fuxi: save some CPU power during sustained high brightness. The
+ * vendor cooling device, charger notifications and all trip points are
+ * untouched. Independent MAX votes can only lower the permitted maximum.
+ */
+static unsigned long k618_clone_state;
+static bool m3_headroom = true;
+static bool m3_active;
+static unsigned int m3_entries;
+module_param(m3_headroom, bool, 0644);
+module_param(m3_active, bool, 0444);
+module_param(m3_entries, uint, 0444);
+
+static bool m3_ready;
+module_param(m3_ready, bool, 0444);
+static int m3_temp;
+static unsigned long m3_sample, m3_since;
+static bool m3_pending;
+static void m3_check(struct work_struct *work);
+static DECLARE_DELAYED_WORK(m3_work, m3_check);
+
+static void m3_vote(bool enable)
+{
+	struct k618_cpufreq_dev *cd;
+	unsigned int applied = 0;
+
+	guard(mutex)(&k618_cpufreq_lock);
+	list_for_each_entry(cd, &k618_cpufreq_list, node) {
+		unsigned int max_khz;
+
+		if (!enable) {
+			if (freq_qos_request_active(&cd->display_req))
+				freq_qos_remove_request(&cd->display_req);
+			continue;
+		}
+		if (cd->cpu == 3)
+			max_khz = 2188800;
+		else if (cd->cpu == 7)
+			max_khz = 1977600;
+		else
+			continue;
+		if (freq_qos_add_request(&cd->policy->constraints,
+					 &cd->display_req, FREQ_QOS_MAX, max_khz) >= 0)
+			applied++;
+	}
+	if (applied)
+		WRITE_ONCE(m3_entries, m3_entries + 1);
+	WRITE_ONCE(m3_active, applied != 0);
+}
+
+static bool m3_candidate(int temp, unsigned long cap, unsigned int dbv, bool active)
+{
+	/* At the first stock step, a high request arrives as DBV 1886.
+	 * A lower slider, a more restrictive cap or a cold panel ends the vote.
+	 */
+	return temp >= (active ? 34800 : 35500) && temp < 41000 &&
+		((cap == 200 && dbv >= 2600) || (cap == 129 && dbv == 1886));
+}
+
+static void m3_check(struct work_struct *work)
+{
+	struct backlight_device *bd;
+	unsigned int dbv;
+	int temp = READ_ONCE(m3_temp);
+
+	if (!READ_ONCE(m3_headroom) || !READ_ONCE(screen_state) ||
+	    READ_ONCE(switch_mode) != 0 ||
+	    time_after(jiffies, READ_ONCE(m3_sample) + 12 * HZ))
+		goto release;
+
+	bd = backlight_device_get_by_name("panel0-backlight");
+	if (!bd)
+		goto release;
+	dbv = READ_ONCE(bd->props.brightness);
+	put_device(&bd->dev);
+	if (!m3_candidate(temp, READ_ONCE(k618_clone_state), dbv, m3_active))
+		goto release;
+
+	if (!m3_pending) {
+		m3_since = jiffies;
+		m3_pending = true;
+	} else if (!m3_active && time_after_eq(jiffies, m3_since + 2 * HZ)) {
+		m3_vote(true);
+	}
+	/* Only while a bright session is pending/active. Expire even if
+	 * thermald stops updating the virtual sensor. No wakeup alarm.
+	 */
+	schedule_delayed_work(&m3_work, HZ);
+	return;
+
+release:
+	m3_pending = false;
+	if (m3_active)
+		m3_vote(false);
+}
+
+static void m3_sample_temp(int temp)
+{
+	if (!READ_ONCE(m3_ready))
+		return;
+	WRITE_ONCE(m3_temp, temp);
+	WRITE_ONCE(m3_sample, jiffies);
+	if (READ_ONCE(m3_headroom) && READ_ONCE(screen_state) &&
+	    READ_ONCE(switch_mode) == 0 && temp >= 35500 && temp < 41000)
+		schedule_delayed_work(&m3_work, 0);
+}
+
+/* (6) board_sensor_temp: store the string, and hand tenths to the charging driver */
 static ssize_t board_sensor_temp_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	return sysfs_emit(buf, "%s", board_sensor_temp);
@@ -347,8 +458,12 @@ static ssize_t board_sensor_temp_store(struct device *dev, struct device_attribu
 
 	strscpy(board_sensor_temp, buf, sizeof(board_sensor_temp));
 
-	if (charger_notify && k618_charger_notify_fn &&
-	    !kstrtoint(buf, 10, &millicelsius)) {
+	if (kstrtoint(buf, 10, &millicelsius)) {
+		m3_sample_temp(0);
+		return count;
+	}
+	m3_sample_temp(millicelsius);
+	if (charger_notify && k618_charger_notify_fn) {
 		/* tenths of a degree, as stock (0x51eb851f, asr #37 at 0xb98..0xbb0: / 100) */
 		ret = k618_charger_notify_fn(MI_CHARGER_EVENT_BOARD_TEMP, millicelsius / 100);
 		if (ret)
@@ -480,7 +595,9 @@ static void k618_panel_event(enum panel_event_notifier_tag tag,
 	}
 
 	state = !!screen_light;
-	screen_state = state;
+	WRITE_ONCE(screen_state, state);
+	if (!state && READ_ONCE(m3_ready))
+		mod_delayed_work(system_wq, &m3_work, 0);
 	if (screen_last_status != state) {
 		if (k618_thermal_dev)
 			sysfs_notify(&k618_thermal_dev->kobj, NULL, "screen_state");
@@ -624,7 +741,6 @@ static struct notifier_block k618_usb_nb = {
 
 /* ---------------------------------------------------------------- (3) brightness0-clone */
 
-static unsigned long k618_clone_state;
 
 static int k618_clone_get_max_state(struct thermal_cooling_device *cdev, unsigned long *state)
 {
@@ -645,7 +761,7 @@ static int k618_clone_set_cur_state(struct thermal_cooling_device *cdev, unsigne
 	if (state == k618_clone_state)
 		return 0;
 
-	k618_clone_state = state;
+	WRITE_ONCE(k618_clone_state, state);
 	/*
 	 * Hold and publish only. On this ROM the dimming itself is the composer's: libsdmdal finds
 	 * this node by scanning the cooling devices' "type" files for "brightness0-clone" and caps
@@ -744,6 +860,17 @@ static int __init k618_mi_thermal_init(void)
 
 	k618_parse_board_sensor();
 	k618_cpufreq_init();
+	np = of_find_node_by_path("/");
+	if (np) {
+		const char *model;
+
+		if (!of_property_read_string(np, "model", &model) &&
+		    !strcmp(model, "Qualcomm Technologies, Inc. 8550 fuxi") &&
+		    board_sensor && !strcmp(board_sensor, "VIRTUAL-SENSOR0") &&
+		    cooling && clone_levels == 200)
+			WRITE_ONCE(m3_ready, true);
+		of_node_put(np);
+	}
 
 	/* screen_state: the panel is not up this early, so look for it from a delayed work */
 	k618_panel_left = panel_retries;
@@ -780,6 +907,8 @@ err_cdev:
 
 static void __exit k618_mi_thermal_exit(void)
 {
+	WRITE_ONCE(m3_ready, false);
+	disable_delayed_work_sync(&m3_work);
 	if (k618_charger_notify_fn)
 		symbol_put(charger_notifier_call_chain);
 	if (k618_panel_cookie)
