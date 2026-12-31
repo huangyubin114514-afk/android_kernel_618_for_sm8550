@@ -463,6 +463,16 @@ EDITS = [
      "\t__s64 fd;\n\t__s32 cb_server_fd;\n\t__s32 reserved;\n};"),
 
 
+    # k618: skip duplicate sysfs vsync notifications carrying the same timestamp as the previous event
+    ("display-drivers/msm/sde/sde_crtc.c",
+     "\tsde_crtc->vblank_last_cb_time = ts;\n"
+     "\tsysfs_notify_dirent(sde_crtc->vsync_event_sf);\n",
+     "\tif (ktime_to_ns(ts) > 0 && ktime_compare(ts, sde_crtc->vblank_last_cb_time) == 0) {\n"
+     "\t\tdrm_crtc_handle_vblank(crtc);\n"
+     "\t\treturn;\n"
+     "\t}\n"
+     "\tsde_crtc->vblank_last_cb_time = ts;\n"
+     "\tsysfs_notify_dirent(sde_crtc->vsync_event_sf);\n"),
     ("display-drivers/msm/msm_atomic.c",
      "void msm_atomic_commit_tail(struct drm_atomic_state *state)\n{\n",
      "void msm_atomic_commit_tail(struct drm_atomic_state *state)\n{\n"
