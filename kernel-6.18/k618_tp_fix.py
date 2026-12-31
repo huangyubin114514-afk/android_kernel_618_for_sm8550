@@ -62,6 +62,39 @@ EDITS = [
     ("../../nxp/opensource/driver/nfc/i2c_drv.c",
      "#include <soc/oplus/boot/boot_mode.h>\n",
      "/* k618: OnePlus' own boot driver's header, and nothing here uses it */\n"),
+    # k618: gpio_is_valid(0) is true on devices without vbat monitor IRQ, causing enable/disable_irq_wake(0) spam
+    ("../../nxp/opensource/driver/nfc/i2c_drv.c",
+     "int nfc_i2c_dev_suspend(struct device *device)\n",
+     "static bool k618_vbat_irq_wake_enabled;\n"
+     "static bool k618_vbat_irq_wake_unsupported;\n\n"
+     "int nfc_i2c_dev_suspend(struct device *device)\n"),
+    ("../../nxp/opensource/driver/nfc/i2c_drv.c",
+     "    if (gpio_is_valid(nfc_dev->nfc_vbat_monitor.irq_num)) {\n"
+     "        if (enable_irq_wake(nfc_dev->nfc_vbat_monitor.irq_num) != 0) {\n"
+     "            pr_err(\"%s: vbat irq wake enabled failed\\n\", __func__);\n"
+     "        }\n"
+     "    }\n",
+     "    if (nfc_dev->nfc_vbat_monitor.irq_num > 0 && !k618_vbat_irq_wake_unsupported) {\n"
+     "        if (enable_irq_wake(nfc_dev->nfc_vbat_monitor.irq_num) == 0) {\n"
+     "            k618_vbat_irq_wake_enabled = true;\n"
+     "        } else {\n"
+     "            k618_vbat_irq_wake_unsupported = true;\n"
+     "            pr_debug_once(\"%s: vbat irq wake enabled failed\\n\", __func__);\n"
+     "        }\n"
+     "    }\n"),
+    ("../../nxp/opensource/driver/nfc/i2c_drv.c",
+     "    if (gpio_is_valid(nfc_dev->nfc_vbat_monitor.irq_num)) {\n"
+     "        if (disable_irq_wake(nfc_dev->nfc_vbat_monitor.irq_num) != 0) {\n"
+     "            pr_err(\"%s: vbat irq wake disabled failed\\n\", __func__);\n"
+     "        }\n"
+     "    }\n",
+     "    if (nfc_dev->nfc_vbat_monitor.irq_num > 0 && k618_vbat_irq_wake_enabled) {\n"
+     "        if (disable_irq_wake(nfc_dev->nfc_vbat_monitor.irq_num) == 0) {\n"
+     "            k618_vbat_irq_wake_enabled = false;\n"
+     "        } else {\n"
+     "            pr_debug_once(\"%s: vbat irq wake disabled failed\\n\", __func__);\n"
+     "        }\n"
+     "    }\n"),
     # the 5.15 video driver on 6.12: struct dma_buf_map became struct iosys_map in 5.18, and the
     # mapping call now says explicitly that the caller does not hold the dma-buf's lock
     ("video-driver-515/driver/vidc/inc/msm_vidc_internal.h",
