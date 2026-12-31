@@ -383,7 +383,7 @@ static int k618_report_rate = -1;	/* stock info+0x3f0: re-sent at resume */
     # ================================================================== xiaomi/xiaomi_touch.h
     ("xiaomi/xiaomi_touch.h",
      "#define THP_CMD_BASE\t1000\n",
-     "#define THP_CMD_BASE\t1000\n#define K618_THP_Q\t10\t/* k618: stock's THP command queue depth */\n"),
+     "#define THP_CMD_BASE\t1000\n#define K618_THP_Q\t64\t/* k618: expanded THP command queue depth */\n"),
     ("xiaomi/xiaomi_touch.h",
      "\tchar (*touch_vendor_read)(void);\n",
      "\tchar (*touch_vendor_read)(void);\n"
@@ -454,9 +454,9 @@ static int k618_report_rate = -1;	/* stock info+0x3f0: re-sent at resume */
      "\tsize = clamp(size, 0, MAX_BUF_SIZE);\n"
      "\tspin_lock(&pdata->thp_q_lock);\n"
      "\tif (pdata->thp_q_full) {\n"
-     "\t\tspin_unlock(&pdata->thp_q_lock);\n"
-     "\t\tpr_err(\"%s param buffer is full!\\n\", __func__);\n"
-     "\t\treturn;\n"
+     "\t\tpdata->thp_q_head = (pdata->thp_q_head + 1) % K618_THP_Q;\n"
+     "\t\tpdata->thp_q_full = false;\n"
+     "\t\tpr_warn_ratelimited(\"%s param buffer full, dropping oldest\\n\", __func__);\n"
      "\t}\n"
      "\tslot = pdata->thp_q_tail;\n"
      "\tmemcpy(pdata->thp_q[slot].data, cmd, size * sizeof(int));\n"
