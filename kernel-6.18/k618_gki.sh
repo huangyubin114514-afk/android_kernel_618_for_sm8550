@@ -158,6 +158,13 @@ if ! grep -q 'k618: iorap_dev' $KI; then
 		&& echo "k618_gki: /dev/iorap_dev's owner and mode in KernelSU's init.rc lines" \
 		|| { echo "k618_gki: could not edit $KI (iorap_dev)"; exit 1; }
 fi
+KR=$KSU/kernel/selinux/rules.c
+if [ -f $KR ] && ! grep -q 'k618: netutils_wrapper bpf' $KR; then
+	perl -0pi -e 's#(    ksu_allow\(db, "system_server", KERNEL_SU_DOMAIN, "process", "sigkill"\);\n)#$1\n    // k618: netutils_wrapper bpf prog_run on ksu (kernel-6.18/k618_gki.sh)\n    ksu_allow(db, "netutils_wrapper", KERNEL_SU_DOMAIN, "bpf", "prog_run");\n#' $KR
+	grep -q 'k618: netutils_wrapper bpf' $KR \
+		&& echo "k618_gki: added minimal netutils_wrapper -> ksu bpf prog_run rule" \
+		|| { echo "k618_gki: could not edit $KR"; exit 1; }
+fi
 
 
 SP=$K618_DIR/susfs/50_add_susfs_in_gki-android17-6.18.patch
