@@ -762,6 +762,7 @@ struct k618_bl {
 
 	/* runtime, panel_lock held */
 	u32 last_bl;	/* stock mi_cfg.last_bl_level (panel+0x990): the level asked for last, 0 = off */
+	u32 last_nonzero_bl;	/* k618: last non-zero normal bl, preserved across panel_off for AOD/FOD recovery */
 	u32 req_bl;	/* the level of the write in progress, before the dead zone */
 	bool pre_done;	/* k618_mi_disp_bl_pre() ran for the write in progress */
 	bool em_16p;	/* stock panel+0xc14: the panel is in 16-pulse (1920 Hz) emission */
@@ -2082,15 +2083,62 @@ void k618_mi_disp_post_lp(struct dsi_panel *panel, int rc)
  * real level next. With no doze level on the panel (doze_cmd=0, or the HAL never asked for one)
  * the level is the last one written: what the framework wrote during DOZE is on the panel.
  */
+/*
+ * Recover a safe non-zero DBV when exiting LP/AOD or FOD LHBM into normal lit mode.
+ * Prefer b->last_bl, then re-derive from g_mi->brightness_clone[id] (clamped >= min_level),
+ * then b->last_nonzero_bl, and finally min_level so 0x51 is never left/written as 0.
+ */
+static u32 k618_recover_bl(struct k618_bl *b, struct dsi_panel *panel)
+{
+	u32 lvl = b ? b->last_bl : 0;
+	u32 cap = (panel && panel->bl_config.bl_max_level) ?
+		  min_t(u32, manual_bl_max, panel->bl_config.bl_max_level) : manual_bl_max;
+	u32 floor = min_t(u32, min_level ? min_level : 16, cap ? cap : 16);
+
+	if (lvl > 0)
+		return lvl;
+	if (g_mi && panel) {
+		int id = k618_panel_id(panel);
+
+		if (disp_ok(id) && g_mi->brightness_clone[id] > 0) {
+			u32 in_max = manual_bl_in_max ? manual_bl_in_max : 4095;
+			u32 c = min(g_mi->brightness_clone[id], in_max);
+			unsigned long mapped;
+
+			if (c >= in_max) {
+				mapped = cap;
+			} else if (manual_bl_curve) {
+				unsigned long lin = mult_frac((unsigned long)c, 1000, in_max);
+				unsigned long sq = int_sqrt(mult_frac((unsigned long)c, 1000000, in_max));
+
+				mapped = mult_frac((lin + sq) >> 1, cap, 1000);
+			} else {
+				mapped = mult_frac((unsigned long)c, cap, in_max);
+			}
+			if (mapped < floor)
+				mapped = floor;
+			return (u32)mapped;
+		}
+	}
+	if (b && b->last_nonzero_bl > 0)
+		return max_t(u32, b->last_nonzero_bl, floor);
+	return floor;
+}
+
 void k618_mi_disp_pre_nolp(struct dsi_panel *panel)
 {
 	struct k618_bl *b = k618_bl_get(panel);
 	u32 lvl;
 	u8 dbv[2];
 
-	if (!b || !b->is_m2)
+	if (!b || (!b->is_m2 && !b->is_m3))
 		return;
 	lvl = k618_in_doze(b) ? k618_doze_dbv(b) : b->last_bl;
+	if (!lvl) {
+		lvl = k618_recover_bl(b, panel);
+		if (lvl)
+			b->last_bl = lvl;
+	}
 	if (!lvl)
 		return;
 	k618_dbv2(dbv, lvl);
@@ -2913,7 +2961,10 @@ static int k618_lhbm(struct dsi_display *d, int state)
 		}
 		if (b->hbm_on) {
 			/* back to the global HBM: off-to-hbm (63) with 51h = the last level */
-			k618_dbv2(dbv, b->last_bl);
+			lvl = b->last_bl ? b->last_bl : k618_recover_bl(b, p);
+			if (!b->last_bl && lvl)
+				b->last_bl = lvl;
+			k618_dbv2(dbv, lvl);
 			k618_patch_cmd_now(p, DSI_CMD_SET_MI_LOCAL_HBM_OFF_TO_HBM,
 					   "mi,mdss-dsi-local-hbm-off-to-hbm-command-update",
 					   0x51, dbv, 2);
@@ -2934,13 +2985,18 @@ static int k618_lhbm(struct dsi_display *d, int state)
 				 : DSI_CMD_SET_MI_LOCAL_HBM_OFF_TO_NORMAL;
 		if (state != LOCAL_HBM_OFF_TO_NORMAL) {
 			lvl = aod ? min(b->last_bl ? b->last_bl : k618_doze_dbv(b), k618_doze_dbv(b)) :
-				    b->last_bl;
+				    (b->last_bl ? b->last_bl : k618_recover_bl(b, p));
+			if (!aod && !b->last_bl && lvl)
+				b->last_bl = lvl;
 			k618_dbv2(dbv, lvl);
 			k618_patch_cmd_now(p, type, b->em_16p ?
 				"mi,mdss-dsi-local-hbm-off-to-normal-em-cycle-16pulse-command-update" :
 				"mi,mdss-dsi-local-hbm-off-to-normal-command-update", 0x51, dbv, 2);
 		} else if (!b->is_m2) {
-			k618_dbv2(dbv, b->last_bl);
+			lvl = b->last_bl ? b->last_bl : k618_recover_bl(b, p);
+			if (!b->last_bl && lvl)
+				b->last_bl = lvl;
+			k618_dbv2(dbv, lvl);
 			k618_patch_cmd_now(p, type, "mi,mdss-dsi-local-hbm-off-to-normal-command-update",
 					   0x51, dbv, 2);
 		}
@@ -3490,6 +3546,8 @@ void k618_mi_disp_bl(struct dsi_panel *panel, u32 bl_lvl)
 	b = k618_bl_get(panel);
 	if (b) {
 		b->last_bl = b->pre_done ? b->req_bl : bl_lvl;
+		if (b->last_bl > 0)
+			b->last_nonzero_bl = b->last_bl;
 		b->pre_done = false;
 		/* the 42 02 0b: the first level after the fingerprint area went off (k618_lhbm_dimming) */
 		if (b->lhbm_dimming && b->last_bl && !k618_fod_lit(b, k618_panel_id(panel)))
