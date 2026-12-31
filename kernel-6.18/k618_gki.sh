@@ -184,6 +184,23 @@ grep -q 'drivers/kernelsu/Kconfig' $W/common/drivers/Kconfig \
 	|| perl -0pi -e 's|endmenu\s*\z|source "drivers/kernelsu/Kconfig"\n\nendmenu\n|' $W/common/drivers/Kconfig
 grep -q 'drivers/kernelsu/Kconfig' $W/common/drivers/Kconfig || { echo "k618_gki: KernelSU not in drivers/Kconfig"; exit 1; }
 
+# Baseband Guard (BBG): LSM protecting baseband/persist/critical partitions.
+BBG_REPO=${BBG_REPO:-https://github.com/vc-teahouse/Baseband-guard.git}
+BBG_REF=${BBG_REF:-48d9fdea643bcb41d204541400e9d8656b97a54f}
+BBG=$K618/Baseband-guard
+if [ ! -d $BBG/.git ]; then
+	git clone -q "$BBG_REPO" $BBG
+fi
+git -C $BBG cat-file -e "$BBG_REF^{commit}" 2>/dev/null \
+	|| git -C $BBG fetch -q "$BBG_REPO" "$BBG_REF"
+git -C $BBG checkout -q -f "$BBG_REF"
+ln -sfn $BBG $W/common/security/baseband-guard
+grep -q 'baseband-guard/' $W/common/security/Makefile || printf '\nobj-$(CONFIG_BBG) += baseband-guard/\n' >> $W/common/security/Makefile
+grep -q 'security/baseband-guard/Kconfig' $W/common/security/Kconfig \
+	|| perl -0pi -e 's|endmenu\s*\z|source "security/baseband-guard/Kconfig"\n\nendmenu\n|' $W/common/security/Kconfig
+grep -q 'security/baseband-guard/Kconfig' $W/common/security/Kconfig || { echo "k618_gki: Baseband-guard not in security/Kconfig"; exit 1; }
+echo "k618_gki: Baseband-guard $(git -C $BBG rev-parse --short HEAD) wired into security/baseband-guard"
+
 
 python3 -I $K618_DIR/k618_ports.py $W/common || exit 1
 python3 -I $K618_DIR/k618_memory.py $W/common || exit 1
@@ -202,6 +219,14 @@ SUSFS_CFG="KSU_SUSFS KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT 
 	   KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
 	   KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP"
 $W/common/scripts/config --file $O/.config $(for c in $SUSFS_CFG; do echo -n " -e $c"; done)
+# Enable Baseband Guard (keep boot/recovery flashable from Android).
+$W/common/scripts/config --file $O/.config -e BBG -d BBG_BLOCK_BOOT -d BBG_BLOCK_RECOVERY
+CUR_LSM=$(sed -n 's/^CONFIG_LSM="\(.*\)"/\1/p' $O/.config)
+if [ -n "$CUR_LSM" ] && ! printf '%s' "$CUR_LSM" | grep -qw 'baseband_guard'; then
+	$W/common/scripts/config --file $O/.config --set-str LSM "${CUR_LSM},baseband_guard"
+elif [ -z "$CUR_LSM" ]; then
+	$W/common/scripts/config --file $O/.config --set-str LSM "lockdown,yama,loadpin,safesetid,selinux,smack,tomoyo,apparmor,bpf,baseband_guard"
+fi
 
 
 $W/common/scripts/config --file $O/.config --set-val LOG_BUF_SHIFT 17
@@ -226,6 +251,8 @@ grep -q '^# CONFIG_STATIC_USERMODEHELPER is not set' $O/.config || echo "k618_gk
 for c in $GKI_MODS; do grep -q "^CONFIG_$c=m" $O/.config || echo "k618_gki: CONFIG_$c did not take"; done
 grep -q '^CONFIG_KSU=y' $O/.config || echo "k618_gki: CONFIG_KSU did not take"
 for c in $SUSFS_CFG; do grep -q "^CONFIG_$c=y" $O/.config || echo "k618_gki: CONFIG_$c did not take"; done
+grep -q '^CONFIG_BBG=y' $O/.config || { echo "k618_gki: CONFIG_BBG did not take"; exit 1; }
+grep -q '^CONFIG_LSM=.*baseband_guard' $O/.config || { echo "k618_gki: baseband_guard missing from CONFIG_LSM"; exit 1; }
 grep -E '^CONFIG_DRM_DISPLAY_(HELPER|DP_HELPER)=' $O/.config | tr '\n' ' '; echo
 $M rustavailable > $O/../gki-rust.log 2>&1 || { echo "rust not available:"; tail -5 $O/../gki-rust.log; }
 if [ -n "$R" ] && [ -x "$R/bin/rustc" ]; then
