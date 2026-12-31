@@ -243,6 +243,11 @@ $W/common/scripts/config --file $O/.config -d STATIC_USERMODEHELPER
 $W/common/scripts/config --file $O/.config -d ZRAM_DEF_COMP_LZORLE -e ZRAM_DEF_COMP_LZ4
 # Existing upstream capabilities: defer idle KFENCE sampling and retain tmpfs xattrs.
 $W/common/scripts/config --file $O/.config -e KFENCE_DEFERRABLE -e TMPFS_XATTR
+# Default TCP congestion control to upstream BBR (not BBRv3) and enable built-in nf_tables
+# while keeping iptables + TPROXY (BoxProxy/Mihomo) intact.
+$W/common/scripts/config --file $O/.config -e TCP_CONG_BBR -e DEFAULT_BBR -d DEFAULT_CUBIC --set-str DEFAULT_TCP_CONG bbr
+NFT_CFG="NF_TABLES NF_TABLES_INET NF_TABLES_IPV4 NF_TABLES_IPV6 NFT_CT NFT_TPROXY NFT_SOCKET NFT_NAT NFT_MASQ NFT_REDIR NFT_REJECT NFT_REJECT_INET"
+$W/common/scripts/config --file $O/.config $(for c in $NFT_CFG; do echo -n " -e $c"; done)
 $M olddefconfig >> $O/../gki-config.log 2>&1
 grep -q '^CONFIG_ZRAM_DEF_COMP="lz4"' $O/.config || echo "k618_gki: CONFIG_ZRAM_DEF_COMP is not lz4"
 for c in KFENCE_DEFERRABLE TMPFS_XATTR; do grep -q "^CONFIG_$c=y" $O/.config || echo "k618_gki: CONFIG_$c did not take"; done
@@ -253,6 +258,9 @@ grep -q '^CONFIG_KSU=y' $O/.config || echo "k618_gki: CONFIG_KSU did not take"
 for c in $SUSFS_CFG; do grep -q "^CONFIG_$c=y" $O/.config || echo "k618_gki: CONFIG_$c did not take"; done
 grep -q '^CONFIG_BBG=y' $O/.config || { echo "k618_gki: CONFIG_BBG did not take"; exit 1; }
 grep -q '^CONFIG_LSM=.*baseband_guard' $O/.config || { echo "k618_gki: baseband_guard missing from CONFIG_LSM"; exit 1; }
+grep -q '^CONFIG_DEFAULT_BBR=y' $O/.config || echo "k618_gki: CONFIG_DEFAULT_BBR did not take"
+grep -q '^CONFIG_DEFAULT_TCP_CONG="bbr"' $O/.config || echo "k618_gki: CONFIG_DEFAULT_TCP_CONG is not bbr"
+for c in $NFT_CFG; do grep -q "^CONFIG_$c=y" $O/.config || echo "k618_gki: CONFIG_$c did not take"; done
 grep -E '^CONFIG_DRM_DISPLAY_(HELPER|DP_HELPER)=' $O/.config | tr '\n' ' '; echo
 $M rustavailable > $O/../gki-rust.log 2>&1 || { echo "rust not available:"; tail -5 $O/../gki-rust.log; }
 if [ -n "$R" ] && [ -x "$R/bin/rustc" ]; then
