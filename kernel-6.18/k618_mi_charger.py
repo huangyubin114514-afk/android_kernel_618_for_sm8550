@@ -341,6 +341,7 @@ B_EDITS = [
      "\t&class_attr_is_eu_model.attr,\n"
      "\t&class_attr_pack_vendor_id.attr,\n"
      "\t&class_attr_pack_vendor_str.attr,\n"
+     "\t&class_attr_screen_cctog.attr,\n"
      "\tNULL,\n"),
 
     # B8: the work item, before the panel notifier can fire
@@ -526,6 +527,28 @@ static ssize_t thermal_board_temp_show(struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d", bcdev->thermal_board_temp);
 }
 static CLASS_ATTR_RW(thermal_board_temp);
+
+/* k618: screen_cctog -- vendor.audio.usb_cctoggle writes 0/1 on screen off/on */
+static int k618_screen_cctog;
+
+static ssize_t screen_cctog_store(struct class *c,
+				  struct class_attribute *attr,
+				  const char *buf, size_t count)
+{
+	int val;
+
+	if (kstrtoint(buf, 0, &val))
+		return -EINVAL;
+	k618_screen_cctog = val;
+	return count;
+}
+
+static ssize_t screen_cctog_show(struct class *c,
+				 struct class_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", k618_screen_cctog);
+}
+static CLASS_ATTR_RW(screen_cctog);
 
 /* B9: is_eu_model (XM 221) -- batterysecret reads it */
 static ssize_t is_eu_model_store(struct class *c,
