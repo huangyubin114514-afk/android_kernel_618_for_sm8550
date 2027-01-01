@@ -165,7 +165,7 @@ def main():
                    'CONFIG_RCU_LAZY=y', 'CONFIG_RCU_NOCB_CPU=y',
                    'CONFIG_TCP_CONG_BBR=y', 'CONFIG_TCP_CONG_CUBIC=y',
                    'CONFIG_NET_SCH_FQ=y', 'CONFIG_NET_SCH_FQ_CODEL=y',
-                   'CONFIG_DEFAULT_TCP_CONG="cubic"'):
+                   'CONFIG_DEFAULT_TCP_CONG="bbr"', 'CONFIG_BBG=y', 'CONFIG_NF_TABLES=y'):
         check(option in config.splitlines(), f'Missing kernel option {option}')
     for argument in ('trace_buf_size=8K', 'rcu_nocbs=all', 'rcutree.enable_rcu_lazy=1'):
         check(argument in cmdline.split(), f'Missing boot argument {argument}')
@@ -199,7 +199,7 @@ def main():
         'ramdisk': {'content': 'module layer only (lib/, k618_umh)', 'entries': len(files),
                     'embedded_copy_identical': True, 'device_modules': device_modules,
                     'project_modules': project_modules},
-        'tcp': {'built_in_congestion_control': ['cubic', 'bbr'], 'default': 'cubic',
+        'tcp': {'built_in_congestion_control': ['cubic', 'bbr'], 'default': 'bbr',
                 'built_in_qdiscs': ['fq', 'fq_codel'], 'vendor_policy_module': 'mibbr.ko'},
         'limits': 'Build, payload and static ABI validation; hardware behavior requires device testing.'
     }
